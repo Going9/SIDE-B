@@ -4,6 +4,7 @@ export default [
   route("sitemap.xml", "routes/sitemap.ts"),
   layout("routes/_layout.tsx", [
     index("routes/_index.tsx"),
+    route("series/daily-pauses", "routes/series.daily-pauses.tsx"),
     route("article/:slug", "routes/article.$slug.tsx"),
     route("page/:slug", "routes/page.$slug.tsx"),
     route(":slug", "routes/$slug.tsx"), // Dynamic route for pages, categories, and authors

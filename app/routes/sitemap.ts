@@ -1,6 +1,8 @@
 import { supabase } from "../utils/supabase";
 import { SITE_ORIGIN, articlePath, authorPath, slugPath } from "../utils/public-seo";
 
+import { hasSeries, pauses } from "../config/editorial";
+
 type Table = "posts" | "pages" | "authors" | "categories";
 async function paths(table: Table): Promise<string[]> {
   const result: string[] = [];
@@ -24,6 +26,7 @@ export async function loader() {
   try {
     const tables: Table[] = ["pages", "authors", "categories", "posts"];
     const urls = new Set(["/", ...(await Promise.all(tables.map(paths))).flat()]);
+    if (hasSeries(pauses.slugs.filter(slug => urls.has(articlePath(slug))))) urls.add(pauses.path);
     const xml = '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +
       [...urls].map(path => "<url><loc>" + SITE_ORIGIN + path.replaceAll("&", "&amp;") + "</loc></url>").join("\n") + "\n</urlset>";
     return new Response(xml, { headers: { "Content-Type": "application/xml; charset=utf-8", "Cache-Control": "public, max-age=0, s-maxage=300, stale-while-revalidate=600" } });

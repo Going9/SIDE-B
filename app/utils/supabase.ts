@@ -24,7 +24,7 @@ async function withAuthors<T extends PostSummary>(rows: (T & { author_id: string
   const ids = [...new Set(rows.flatMap(row => row.author_id ? [row.author_id] : []))];
   const authors = new Map<string, PublicAuthor>();
   if (ids.length) {
-    const { data, error } = await supabase.from("authors").select("id,slug,display_name,profile_image_url").in("id", ids);
+    const { data, error } = await supabase.from("authors").select("id,slug,display_name,profile_image_url,bio").in("id", ids);
     if (error) logError(error, { component: "supabase", action: "publicAuthors" });
     for (const author of data ?? []) authors.set(author.id, author);
   }
@@ -71,4 +71,21 @@ export async function getPostBySlug(slug: string): Promise<Article | null> {
   const {article_views: counter, ...post} = embedded.data;
   const initialViews = currentViews(counter);
   return (await withAuthors<Article>([{...post, initialViews}]))[0];
+}
+
+
+// Cards only: no body, counter or author lookup. An optional recommendation is never
+// allowed to make the article itself unreadable if this query fails.
+export async function getRelatedStories(id: string, category: string): Promise<PostSummary[]> {
+  const { data, error } = await supabase.from("posts").select(summaryFields)
+    .eq("category", category).neq("id", id).order("created_at", {ascending:false}).order("id").limit(3);
+  if (error) { logError(error, {component:"article", action:"relatedStories"}); return []; }
+  return data ?? [];
+}
+
+export async function getSeriesStories(slugs: string[]): Promise<PostSummary[]> {
+  const { data, error } = await supabase.from("posts").select(summaryFields).in("slug", slugs);
+  if (error) throw error;
+  const bySlug = new Map((data ?? []).map(post => [post.slug, post]));
+  return slugs.flatMap(slug => bySlug.has(slug) ? [bySlug.get(slug)!] : []);
 }
