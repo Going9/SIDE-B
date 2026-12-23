@@ -71,6 +71,17 @@ test("article URL, sharing image, script-safe metadata, and Mini Cooper image re
   assert.ok(!requested.some(q=>["article_comments","article_views","record_article_view_v1"].includes(q.table)), "initial article SSR must not wait on or count engagement");
   assert.equal((await get("/article/absent")).status,404);
 });
+test("reader gets sanitized HTML immediately after an edit, without shipping raw source", async () => {
+  const before = posts[0].content;
+  try {
+    posts[0].content = "**수정한 본문**\n\n<form><button>편집용 버튼</button></form>";
+    const r = await get("/article/" + mini);
+    assert.equal(r.status, 200);
+    assert.match(r.body, /<strong>수정한 본문<\/strong>/);
+    assert.ok(!r.body.includes("**수정한 본문**") && !r.body.includes("<form>"));
+    assert.ok(!r.body.includes("fonts.googleapis.com"));
+  } finally { posts[0].content = before; }
+});
 test("canonical page alias, original category slug, author alias, and archive next/prev", async () => {
   for (const path of ["/about","/page/about"]) {
     const r=await get(path); assert.equal(r.status,200);assert.ok(r.body.includes('rel="canonical" href="'+origin+'/about"'));
