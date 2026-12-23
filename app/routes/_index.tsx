@@ -1,103 +1,35 @@
 import { Link } from "react-router";
 import { useMemo } from "react";
 import type { Route } from "./+types/_index";
-import type { Post } from "../types/db";
+import type { PostSummary } from "../utils/public-posts-types";
+import { missingMeta, pagedPath, pageNumber, publicMeta } from "../utils/public-seo";
 import { getCategoriesBySlugs, type Category } from "../utils/categories";
 import { getLatestPosts, getTotalPostsCount } from "../utils/supabase";
 import PostCard from "../components/post-card";
-import { logError } from "../utils/error-handler";
-import { getSiteSetting } from "../utils/site-settings";
 
 interface LoaderData {
-  posts: Post[];
+  posts: PostSummary[];
   categories: Record<string, Category | null>;
   currentPage: number;
   totalPages: number;
   totalPosts: number;
-  siteDescription: string;
 }
 
-export function meta({ data }: Route.MetaArgs) {
-  const siteDescription = data?.siteDescription || "개발자의 취향과 기록";
-  return [
-    { title: `SIDE B | ${siteDescription}` },
-    {
-      name: "description",
-      content:
-        "기술(Tech), 자동차(Mobility), 자산(Asset), 그리고 내면(Inner Side)에 대한 기록.",
-    },
-  ];
+export function meta({ data, matches }: Route.MetaArgs) {
+  if (!data) return missingMeta();
+  const layout = matches.find(match => match?.id === "routes/_layout")?.data as { siteDescription?: string } | undefined;
+  const title = "SIDE B | " + (layout?.siteDescription || "개발자의 취향과 기록") + (data.currentPage > 1 ? " | " + data.currentPage + "페이지" : "");
+  return publicMeta(title, "기술, 자동차, 자산, 그리고 내면에 대한 기록.", pagedPath("/", data.currentPage), data.posts[0]?.cover_image);
 }
 
-export async function loader({
-  request,
-}: Route.LoaderArgs): Promise<LoaderData> {
-  try {
-    // Get page from URL query params
-    const url = new URL(request.url);
-    const page = parseInt(url.searchParams.get("page") || "1", 10);
-    const currentPage = Math.max(1, page);
-
-    // Fetch site description and posts in parallel
-    const [siteDescription, totalPosts] = await Promise.all([
-      getSiteSetting("site_description"),
-      getTotalPostsCount(),
-    ]);
-
-    if (totalPosts === 0) {
-      throw new Error(
-        "No posts found in database. Please add posts to your Supabase 'posts' table."
-      );
-    }
-
-    // Calculate posts to fetch
-    // First page: 15 posts (3 sections)
-    // Other pages: 5 posts (1 section)
-    const limit = currentPage === 1 ? 15 : 5;
-    const offset =
-      currentPage === 1 ? 0 : 15 + (currentPage - 2) * 5;
-
-    // Fetch posts
-    const posts = await getLatestPosts(limit, offset);
-
-    // Calculate total pages
-    const remainingPosts = Math.max(0, totalPosts - 15);
-    const additionalPages = Math.ceil(remainingPosts / 5);
-    const totalPages = remainingPosts > 0 ? 1 + additionalPages : 1;
-
-    // Load categories for all posts (batch query for better performance)
-    const categorySlugs = [...new Set(posts.map((post) => post.category))];
-    const categories = await getCategoriesBySlugs(categorySlugs);
-
-    return {
-      posts,
-      categories,
-      currentPage,
-      totalPages,
-      totalPosts,
-      siteDescription: siteDescription || "개발자의 취향과 기록",
-    };
-  } catch (error) {
-    logError(error, {
-      component: "Index",
-      action: "loadPosts",
-      metadata: { requestUrl: request.url },
-    });
-
-    // Re-throw with more context if it's a Supabase error
-    if (error instanceof Error) {
-      if (error.message.includes("Failed to fetch")) {
-        throw new Error(
-          `Database error: ${error.message}\n\n` +
-            `Please ensure:\n` +
-            `1. Your Supabase project is active\n` +
-            `2. The 'posts' table exists in your database\n` +
-            `3. Your RLS policies allow read access`
-        );
-      }
-    }
-    throw error;
-  }
+export async function loader({ request }: Route.LoaderArgs): Promise<LoaderData> {
+  const currentPage = pageNumber(request);
+  const totalPosts = await getTotalPostsCount();
+  const totalPages = 1 + Math.ceil(Math.max(0, totalPosts - 15) / 5);
+  if (currentPage > totalPages) throw new Response("Not Found", { status: 404 });
+  const posts = totalPosts === 0 ? [] : await getLatestPosts(currentPage === 1 ? 15 : 5, currentPage === 1 ? 0 : 15 + (currentPage - 2) * 5);
+  const categories = await getCategoriesBySlugs([...new Set(posts.map(post => post.category))]);
+  return { posts, categories, currentPage, totalPages, totalPosts };
 }
 
 export default function Index({ loaderData }: Route.ComponentProps) {
@@ -105,7 +37,7 @@ export default function Index({ loaderData }: Route.ComponentProps) {
 
   // Memoize post groups to avoid recalculation on re-renders
   const postGroups = useMemo(() => {
-    const groups: Post[][] = [];
+    const groups: PostSummary[][] = [];
     for (let i = 0; i < posts.length; i += 5) {
       groups.push(posts.slice(i, i + 5));
     }
@@ -153,6 +85,7 @@ export default function Index({ loaderData }: Route.ComponentProps) {
       {/* Posts Sections */}
       <section className="w-full py-16 md:py-24 px-4 md:px-6">
         <div className="container mx-auto max-w-7xl">
+          {posts.length === 0 && <p className="text-center text-gray-500">아직 게시된 글이 없습니다.</p>}
           {postGroups.map((group, groupIndex) => {
             const isReversed = groupIndex % 2 === 1; // Alternate layout direction
             const largePost = group[0];
@@ -178,6 +111,7 @@ export default function Index({ loaderData }: Route.ComponentProps) {
                       <PostCard
                         post={largePost}
                         category={categories[largePost.category]}
+                        priority={groupIndex === 0}
                         isLarge
                       />
                     </div>

@@ -1,11 +1,11 @@
 import { Link, useNavigation } from "react-router";
 import type { Category } from "../utils/categories";
-import type { Page } from "../types/db";
+import type { FooterPage } from "../utils/public-posts-types";
 
 interface FooterProps {
   categories: Category[];
   siteDescription: string;
-  pagesBySection: Record<string, Page[]>;
+  pagesBySection: Record<string, FooterPage[]>;
 }
 
 export function Footer({

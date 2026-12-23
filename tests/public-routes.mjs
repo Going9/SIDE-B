@@ -1,0 +1,89 @@
+// Build first: VITE_SUPABASE_URL=http://127.0.0.1:49881 VITE_SUPABASE_ANON_KEY=fixture-only npm run build
+// Run: node --test tests/public-routes.mjs. Never sends database or external requests.
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+import { createRequestHandler } from "react-router";
+
+const origin = "https://sideb.page";
+const mini = "why-drive-mini-cooper-in-tesla-era";
+const title = "미니쿠퍼와 </script> 표기";
+const content = "본문 ORIGINAL_BODY_ONLY\n\n![fsd.jpg](https://bozrdjbefmxldimfhrbn.supabase.co/storage/v1/object/public/images/content/1766039004911_7scov57.jpg)";
+const posts = Array.from({length: 26}, (_,i) => ({
+  id: String(i), slug: i === 0 ? mini : "post-" + i, title: i === 0 ? title : "포스트 " + i,
+  subtitle: "부제", description: "요약", category: "life-tatste", author_id: "a",
+  created_at: "2026-12-01T00:00:00Z", updated_at: "2026-12-02T00:00:00Z",
+  cover_image: "/images/mini-cooper/mini-exterior.jpg", background_color: null, content
+}));
+const db = {
+  posts, authors: [{id:"a", slug:"gong",display_name:"공익규",profile_image_url:null,bio:"에디터"}],
+  categories: [{id:"c",slug:"life-tatste",label:"취향",description:"기록",is_active:true,display_order:1}],
+  pages: [{id:"p",slug:"about",title:"소개",section:"정보",is_active:true,content:"FOOTER_BODY_ONLY"}, {id:"q",slug:"inactive",is_active:false}],
+  site_settings: [{key:"site_description",value:"에디터의 기록"}],
+};
+const requested = [];
+let outage = false;
+globalThis.fetch = async (input, init = {}) => {
+  const url = new URL(input instanceof Request ? input.url : input);
+  assert.equal(url.origin, "http://127.0.0.1:49881", "rebuild SSR with dummy Supabase URL");
+  const table = url.pathname.split("/").at(-1);
+  const q = url.searchParams, h = new Headers(init.headers);
+  requested.push({table, fields:q.get("select"), offset:q.get("offset"),limit:q.get("limit")});
+  if (outage) return Response.json({message:"unavailable"}, {status:503});
+  let rows = [...(db[table] || [])];
+  for (const [k,v] of q) {
+    if (v.startsWith("eq.")) rows = rows.filter(row => String(row[k]) === v.slice(3));
+    if (v.startsWith("in.(")) rows = rows.filter(row => v.slice(4,-1).split(",").includes(row[k]));
+  }
+  const count = rows.length;
+  if (init.method === "HEAD") return new Response(null,{headers:{"Content-Range":"0-0/" + count}});
+  const off = Number(q.get("offset") || 0), limit = Number(q.get("limit") || count);
+  rows = rows.slice(off, off + limit);
+  const fields = q.get("select");
+  if (fields && fields !== "*") rows = rows.map(row => Object.fromEntries(fields.split(",").map(k => [k,row[k]])));
+  if (h.get("accept")?.includes("vnd.pgrst.object")) {
+    return rows.length === 1 ? Response.json(rows[0]) : Response.json({code:"PGRST116",message:"No rows"}, {status:406});
+  }
+  return Response.json(rows);
+};
+const handle = createRequestHandler(await import("../build/server/index.js"), "production");
+const get = async path => {
+  const r = await handle(new Request(origin + path, {headers:{"User-Agent":"Googlebot"}}));
+  return {status:r.status, body:await r.text(), headers:r.headers};
+};
+test("SSR home, empty archive, non-body projections, deterministic pagination", async () => {
+  const {body,status} = await get("/");
+  assert.equal(status,200); assert.match(body, /lang="ko"/); assert.match(body,/에디터의 기록/);
+  assert.ok(body.includes('rel="canonical" href="https://sideb.page/"'));
+  assert.ok(!body.includes("ORIGINAL_BODY_ONLY") && !body.includes("FOOTER_BODY_ONLY"));
+  assert.ok(requested.some(q => q.table==="posts" && q.limit==="15" && !q.fields.includes("content")));
+  for (const path of ["/?page=abc","/?page=0","/?page=5000"]) assert.equal((await get(path)).status,404);
+  const second = await get("/?page=2"); assert.ok(second.body.includes("https://sideb.page/?page=2"));
+  db.posts=[]; try { const empty=await get("/"); assert.equal(empty.status,200); assert.ok(empty.body.includes("아직 게시된 글이 없습니다.")); } finally { db.posts=posts; }
+});
+test("article URL, sharing image, script-safe metadata, and Mini Cooper image repair", async () => {
+  const {body,status}=await get("/article/"+mini); assert.equal(status,200);
+  assert.ok(body.includes('href="'+origin+'/article/'+mini+'"')); assert.ok(body.includes('property="og:image"')); assert.ok(body.includes('name="twitter:image"'));
+  const raw = body.match(/<script type="application\/ld\+json">(.*?)<\/script>/s)?.[1];
+  assert.equal(JSON.parse(raw).headline,title); assert.equal(JSON.parse(raw)["@type"],"BlogPosting");
+  assert.ok(body.includes('src="/images/mini-cooper/tesla-interior.jpg"'));
+  assert.equal((await get("/article/absent")).status,404);
+});
+test("canonical page alias, original category slug, author alias, and archive next/prev", async () => {
+  for (const path of ["/about","/page/about"]) {
+    const r=await get(path); assert.equal(r.status,200);assert.ok(r.body.includes('rel="canonical" href="'+origin+'/about"'));
+  }
+  for(const path of ["/life-tatste","/gong","/"+encodeURIComponent("공익규")]) {
+    const r=await get(path); assert.equal(r.status,200);assert.ok(r.body.includes("?page=2"));
+    if(path!=="/life-tatste") assert.ok(r.body.includes('rel="canonical" href="'+origin+'/gong"'));
+  }
+  const next=await get("/life-tatste?page=2");assert.equal(next.status,200);assert.ok(next.body.includes("포스트 25"));
+  assert.equal((await get("/life-tatste?page=3")).status,404);
+});
+test("robots and dynamic sitemap: canonical public routes only; failure must not cache an empty index", async () => {
+  assert.match(await readFile("build/client/robots.txt","utf8"),/Sitemap: https:\/\/sideb\.page\/sitemap.xml/);
+  const r=await get("/sitemap.xml"); assert.equal(r.status,200);assert.match(r.headers.get("content-type"),/application\/xml/);
+  for(const path of ["/", "/article/"+mini,"/life-tatste","/gong","/about"]) assert.ok(r.body.includes("<loc>"+origin+path+"</loc>"));
+  for(const p of ["/admin/","/page/about","/inactive"]) assert.ok(!r.body.includes(p));
+  outage=true;try { const r=await get("/sitemap.xml");assert.equal(r.status,503);assert.equal(r.headers.get("cache-control"),"no-store"); } finally {outage=false;}
+});

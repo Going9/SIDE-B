@@ -82,9 +82,8 @@ export async function getCategoryBySlug(slug: string): Promise<Category | null> 
     .single();
 
   if (error) {
-    // Fallback to default categories
-    const defaultCategories = getDefaultCategories();
-    return defaultCategories.find((cat) => cat.slug === slug) || null;
+    if (error.code === "PGRST116") return null;
+    throw error;
   }
 
   return (data as Category) || null;
