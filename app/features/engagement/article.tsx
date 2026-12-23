@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { supabase } from "../../utils/supabase";
 import { readerId } from "./reader";
 
 type Comment = {
@@ -18,6 +17,8 @@ export function ViewCount({ postId }: { postId: string }) {
       sent = false,
       timeout: ReturnType<typeof setTimeout> | undefined;
     async function read() {
+      const { supabase } = await import("../../utils/supabase");
+      if (!alive) return;
       const { data, error } = await supabase
         .from("article_views")
         .select("views")
@@ -33,6 +34,8 @@ export function ViewCount({ postId }: { postId: string }) {
         await read();
         return;
       }
+      const { supabase } = await import("../../utils/supabase");
+      if (!alive || document.visibilityState !== "visible") return;
       const { data, error } = await supabase.rpc("record_article_view_v1", {
         p_post: postId,
         p_reader: id,
@@ -98,6 +101,8 @@ export function ArticleComments({ postId }: { postId: string }) {
     setLoading(true);
     setFailed(false);
     async function load() {
+      const { supabase } = await import("../../utils/supabase");
+      if (!active) return;
       const { data, error } = await supabase
         .from("article_comments")
         .select("id,nickname,body,created_at")
@@ -142,6 +147,7 @@ export function ArticleComments({ postId }: { postId: string }) {
     setSending(true);
     setNotice("");
     try {
+      const { supabase } = await import("../../utils/supabase");
       const { error } = await supabase.rpc("submit_article_comment_v1", {
         p_post: postId,
         p_reader: readerId(postId, true),

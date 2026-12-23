@@ -118,7 +118,10 @@ export default function AdminComments() {
   const btn =
     "rounded border border-current/30 px-3 py-1.5 text-sm disabled:opacity-45";
   return (
-    <main className="mx-auto min-h-screen max-w-4xl p-6">
+    <section
+      className="mx-auto min-h-screen max-w-4xl p-6"
+      aria-label="관리자 댓글 관리"
+    >
       <Link to="/admin/dashboard" className="text-sm underline">
         관리자 대시보드
       </Link>
@@ -225,6 +228,6 @@ export default function AdminComments() {
           </button>
         )}
       </nav>
-    </main>
+    </section>
   );
 }
