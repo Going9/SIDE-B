@@ -4,8 +4,10 @@ import type { Route } from "./+types/_index";
 import type { PostSummary } from "../utils/public-posts-types";
 import { missingMeta, pagedPath, pageNumber, publicMeta } from "../utils/public-seo";
 import { getCategoriesBySlugs, type Category } from "../utils/categories";
-import { getLatestPosts, getTotalPostsCount } from "../utils/supabase";
-import PostCard from "../components/post-card";
+import { getLatestPosts, getTotalPostsCount, getSeriesStories } from "../utils/supabase";
+import { LeadStory, StoryCard } from "../components/editorial";
+import { hasSeries, pauses } from "../config/editorial";
+import { authorPath } from "../utils/public-seo";
 
 interface LoaderData {
   posts: PostSummary[];
@@ -13,6 +15,7 @@ interface LoaderData {
   currentPage: number;
   totalPages: number;
   totalPosts: number;
+  showSeries: boolean;
 }
 
 export function meta({ data, matches }: Route.MetaArgs) {
@@ -29,20 +32,19 @@ export async function loader({ request }: Route.LoaderArgs): Promise<LoaderData>
   if (currentPage > totalPages) throw new Response("Not Found", { status: 404 });
   const posts = totalPosts === 0 ? [] : await getLatestPosts(currentPage === 1 ? 15 : 5, currentPage === 1 ? 0 : 15 + (currentPage - 2) * 5);
   const categories = await getCategoriesBySlugs([...new Set(posts.map(post => post.category))]);
-  return { posts, categories, currentPage, totalPages, totalPosts };
+  let showSeries = hasSeries(posts.map(post => post.slug));
+  // On a longer archive, a curated installment can be outside this page.
+  if (!showSeries && totalPosts > posts.length && currentPage === 1) {
+    try { showSeries = hasSeries((await getSeriesStories(pauses.slugs)).map(post => post.slug)); }
+    catch { /* Optional navigation must not take down the journal. */ }
+  }
+  return { posts, categories, currentPage, totalPages, totalPosts, showSeries };
 }
 
 export default function Index({ loaderData }: Route.ComponentProps) {
-  const { posts, categories, currentPage, totalPages } = loaderData;
+  const { posts, categories, currentPage, totalPages, showSeries } = loaderData;
 
-  // Memoize post groups to avoid recalculation on re-renders
-  const postGroups = useMemo(() => {
-    const groups: PostSummary[][] = [];
-    for (let i = 0; i < posts.length; i += 5) {
-      groups.push(posts.slice(i, i + 5));
-    }
-    return groups;
-  }, [posts]);
+  const [lead, ...others] = posts;
 
   // Memoize page numbers calculation
   const pageNumbers = useMemo((): (number | string)[] => {
@@ -82,61 +84,23 @@ export default function Index({ loaderData }: Route.ComponentProps) {
 
   return (
     <div className="w-full bg-[#faf9f6] dark:bg-gray-950 transition-colors">
-      {/* Posts Sections */}
-      <section className="w-full py-16 md:py-24 px-4 md:px-6">
-        <div className="container mx-auto max-w-7xl">
-          {posts.length === 0 && <p className="text-center text-gray-500">아직 게시된 글이 없습니다.</p>}
-          {postGroups.map((group, groupIndex) => {
-            const isReversed = groupIndex % 2 === 1; // Alternate layout direction
-            const largePost = group[0];
-            const smallPosts = group.slice(1, 5);
-
-            return (
-              <div
-                key={groupIndex}
-                className={`mb-16 md:mb-24 last:mb-0 ${
-                  groupIndex > 0
-                    ? "border-t border-[#e5e5e5] dark:border-[#262626] pt-16 md:pt-24"
-                    : ""
-                }`}
-              >
-                <div
-                  className={`grid grid-cols-1 lg:grid-cols-2 gap-6 md:gap-8 ${
-                    isReversed ? "lg:grid-flow-dense" : ""
-                  }`}
-                >
-                  {/* Large Card */}
-                  {largePost && (
-                    <div className={isReversed ? "lg:col-start-2" : ""}>
-                      <PostCard
-                        post={largePost}
-                        category={categories[largePost.category]}
-                        priority={groupIndex === 0}
-                        isLarge
-                      />
-                    </div>
-                  )}
-
-                  {/* Small Cards Grid */}
-                  <div
-                    className={`grid grid-cols-1 md:grid-cols-2 gap-6 md:gap-8 ${
-                      isReversed ? "lg:col-start-1" : ""
-                    }`}
-                  >
-                    {smallPosts.map((post) => (
-                      <PostCard
-                        key={post.id}
-                        post={post}
-                        category={categories[post.category]}
-                      />
-                    ))}
-                  </div>
-                </div>
-              </div>
-            );
-          })}
+      <div className="ed-shell">
+        <div className="ed-rail">
+          <span className="ed-kicker">Side B Journal</span>
+          {showSeries && <Link className="ed-series-link" to={pauses.path}>연재 · {pauses.title} ↗</Link>}
         </div>
-      </section>
+        {lead ? <>
+          <LeadStory story={lead} label={categories[lead.category]?.label || lead.category}>
+            {lead.author && <Link className="ed-author-link" to={authorPath(lead.author.slug, lead.author.display_name)}>{lead.author.display_name}</Link>}
+          </LeadStory>
+          {others.length > 0 && <section className="ed-section" aria-labelledby="more-stories">
+            <div className="ed-rail"><h2 id="more-stories">더 읽을 이야기</h2></div>
+            <div className="ed-grid">{others.map(post =>
+              <StoryCard key={post.id} story={post} label={categories[post.category]?.label || post.category} />
+            )}</div>
+          </section>}
+        </> : <p className="py-10 text-center text-gray-500">아직 게시된 글이 없습니다.</p>}
+      </div>
 
       {/* Pagination */}
       {totalPages > 1 && (

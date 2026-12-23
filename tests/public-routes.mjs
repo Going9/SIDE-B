@@ -35,6 +35,7 @@ globalThis.fetch = async (input, init = {}) => {
   let rows = [...(db[table] || [])];
   for (const [k,v] of q) {
     if (v.startsWith("eq.")) rows = rows.filter(row => String(row[k]) === v.slice(3));
+    if (v.startsWith("neq.")) rows = rows.filter(row => String(row[k]) !== v.slice(4));
     if (v.startsWith("in.(")) rows = rows.filter(row => v.slice(4,-1).split(",").includes(row[k]));
   }
   const count = rows.length;
@@ -75,6 +76,31 @@ test("article URL, sharing image, script-safe metadata, and Mini Cooper image re
   assert.equal((await get("/admin/comments")).status,404);
   assert.ok(!requested.some(q=>["article_comments","article_views","record_article_view_v1"].includes(q.table)), "initial article SSR must not wait on or count engagement");
   assert.equal((await get("/article/absent")).status,404);
+});
+test("real stories only: lead, series, related reading, editor and sitemap", async () => {
+  const lunch="a-lunch-in-the-meeting-room", evening="a-quiet-evening-after-work", series="/series/daily-pauses";
+  const samples=[lunch,evening,mini,"a-side-b"].map((slug,i)=>({...posts[i],slug,title:"Story "+i}));
+  db.posts=samples;
+  try {
+    const home=(await get("/")).body;
+    for (const post of samples) assert.equal(home.split('href="/article/'+post.slug+'"').length-1,1, "one card per story");
+    assert.ok(home.includes('href="'+series+'"'));
+    const collection=await get(series);
+    assert.equal(collection.status,200); assert.ok(collection.body.includes('href="'+origin+series+'"'));
+    assert.ok(collection.body.replaceAll("<!-- -->","").includes("연재 글 2편") && collection.body.includes('href="/article/'+evening+'"'));
+    assert.ok(!collection.body.includes('href="/article/'+mini+'"'));
+    const article=(await get("/article/"+lunch)).body;
+    const related=article.match(/<section[^>]*aria-labelledby="read-next"[^>]*>([\s\S]*?)<\/section>/)?.[1] ?? "";
+    assert.equal((related.match(/class="ed-card"/g)||[]).length,3);
+    assert.ok(related.includes('href="/article/'+evening+'"') && !related.includes('href="/article/'+lunch+'"'));
+    assert.ok(article.includes('class="ed-credit"') && article.replaceAll("<!-- -->","").includes('공익규의 글') && article.includes(">에디터<"));
+    assert.ok((await get("/sitemap.xml")).body.includes("<loc>"+origin+series+"</loc>"));
+    db.posts=[samples[0]];
+    assert.equal((await get(series)).status,404);
+    assert.ok(!(await get("/")).body.includes('href="'+series+'"'));
+    assert.ok(!(await get("/sitemap.xml")).body.includes("<loc>"+origin+series+"</loc>"));
+    assert.ok(!(await get("/article/"+lunch)).body.includes('aria-labelledby="read-next"'));
+  } finally { db.posts=posts; }
 });
 test("counter relation failure keeps article readable without inventing a zero",async()=>{
   missingViews=true;
