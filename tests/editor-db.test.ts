@@ -46,6 +46,6 @@ test("real PostgreSQL: enrollment, restrictive policies, isolated writes and tra
   assert.deepEqual((await db.query("SELECT slug FROM public.posts")).rows,[{slug:"second"}]);
   await db.exec("SET ROLE anon");assert.deepEqual((await db.query("SELECT slug FROM public.posts")).rows,[{slug:"second"}]);
   await db.exec("RESET ROLE");await db.exec(await sql("operations/rollback-editor-access.sql"));
-  assert.equal((await db.query("SELECT count(*)::int AS n FROM sideb_private.editors")).rows[0].n,1);
+  assert.equal((await db.query<{n:number}>("SELECT count(*)::int AS n FROM sideb_private.editors")).rows[0].n,1);
  } finally {await db.close();}
 });
