@@ -77,19 +77,20 @@ test("article URL, sharing image, script-safe metadata, and Mini Cooper image re
   assert.ok(!requested.some(q=>["article_comments","article_views","record_article_view_v1"].includes(q.table)), "initial article SSR must not wait on or count engagement");
   assert.equal((await get("/article/absent")).status,404);
 });
-test("real stories only: lead, series, related reading, editor and sitemap", async () => {
+test("real stories only: category-first home, unpromoted series, related reading, editor and sitemap", async () => {
   const lunch="a-lunch-in-the-meeting-room", evening="a-quiet-evening-after-work", series="/series/daily-pauses";
   const samples=[lunch,evening,mini,"a-side-b"].map((slug,i)=>({...posts[i],slug,title:"Story "+i}));
   db.posts=samples;
   try {
     const home=(await get("/")).body;
     for (const post of samples) assert.equal(home.split('href="/article/'+post.slug+'"').length-1,1, "one card per story");
-    assert.ok(home.includes('href="'+series+'"'));
+    assert.ok(!home.includes('href="'+series+'"'), "home must not promote an overlapping series");
     const collection=await get(series);
     assert.equal(collection.status,200); assert.ok(collection.body.includes('href="'+origin+series+'"'));
     assert.ok(collection.body.replaceAll("<!-- -->","").includes("연재 글 2편") && collection.body.includes('href="/article/'+evening+'"'));
     assert.ok(!collection.body.includes('href="/article/'+mini+'"'));
     const article=(await get("/article/"+lunch)).body;
+    assert.ok(!article.includes('href="'+series+'"'), "article must not promote an overlapping series");
     const related=article.match(/<section[^>]*aria-labelledby="read-next"[^>]*>([\s\S]*?)<\/section>/)?.[1] ?? "";
     assert.equal((related.match(/class="ed-card"/g)||[]).length,3);
     assert.ok(related.includes('href="/article/'+evening+'"') && !related.includes('href="/article/'+lunch+'"'));
