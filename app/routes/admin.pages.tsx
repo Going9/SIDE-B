@@ -1,3 +1,4 @@
+import { checkEditorSession } from "../features/editor/session";
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { useNavigate } from "react-router";
@@ -44,12 +45,10 @@ function AdminPagesContent() {
 
   useEffect(() => {
     async function checkAuth() {
-      const {
-        data: { session },
-      } = await supabase.auth.getSession();
+      const { session, loginPath } = await checkEditorSession(supabase);
 
       if (!session) {
-        navigate("/admin/login");
+        navigate(loginPath, { replace: true });
         return;
       }
 

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
-import { useNavigate } from "react-router";
+import { useNavigate, useSearchParams } from "react-router";
 import type { Route } from "./+types/admin.login";
 import { supabase } from "../utils/supabase";
 import { Button } from "../components/ui/button";
@@ -12,6 +12,7 @@ export function meta({}: Route.MetaArgs) {
 
 export default function AdminLogin() {
   const navigate = useNavigate();
+  const [query] = useSearchParams();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [isLoading, setIsLoading] = useState(false);
@@ -51,6 +52,7 @@ export default function AdminLogin() {
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSubmit} className="space-y-4">
+            {query.get("access") === "unavailable" && <p role="alert">편집 권한을 확인할 수 없습니다. 승인된 계정으로 로그인해주세요.</p>}
             {error && (
               <div className="p-3 bg-red-50 border border-red-200 text-red-700 rounded text-sm">
                 {error}

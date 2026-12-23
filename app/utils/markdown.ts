@@ -1,29 +1,32 @@
 import { marked } from "marked";
+import sanitizeHtml from "sanitize-html";
 
-// Configure marked options
-marked.setOptions({
-  breaks: true, // Convert line breaks to <br>
-  gfm: true, // GitHub Flavored Markdown
-  headerIds: false, // Disable header IDs for cleaner HTML
-  mangle: false, // Don't mangle email addresses
-});
+// Public pages and both editor previews must use the same allow-list.
+function render(markdown: string, onImage?: (url: string) => void): string {
+  const html = marked.parse(markdown, { breaks: true, gfm: true, async: false });
+  return sanitizeHtml(html, {
+    allowedTags: [...sanitizeHtml.defaults.allowedTags, "img", "figure", "figcaption", "del", "s", "sup", "sub", "details", "summary", "center"],
+    allowedAttributes: {
+      a: ["href", "title"], img: ["src", "alt", "title", "width", "height"],
+      th: ["colspan", "rowspan", "align"], td: ["colspan", "rowspan", "align"],
+      ol: ["start"], code: ["class"], p: ["align"], div: ["align"],
+    },
+    allowedClasses: { code: [/^language-[\w-]+$/] },
+    allowedSchemes: ["https", "http", "mailto"], allowedSchemesByTag: { img: ["https", "http"] },
+    allowProtocolRelative: false,
+    exclusiveFilter(frame) {
+      if (frame.tag === "img" && frame.attribs.src) onImage?.(frame.attribs.src);
+      return false;
+    },
+  });
+}
 
-/**
- * Convert markdown to HTML using marked library
- * @param markdown - Markdown string to convert
- * @returns HTML string
- */
 export function markdownToHtml(markdown: string): string {
-  if (!markdown) return "";
+  return render(markdown || "");
+}
 
-  try {
-    // Use marked to convert markdown to HTML
-    // marked.parse() returns a string synchronously
-    const html = marked.parse(markdown) as string;
-    return html;
-  } catch (error) {
-    console.error("Error parsing markdown:", error);
-    // Fallback: return escaped HTML
-    return markdown.replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  }
+export function articleImageUrls(markdown: string, cover?: string | null): string[] {
+  const urls = new Set<string>(cover ? [cover] : []);
+  render(markdown, (url) => urls.add(url));
+  return [...urls];
 }

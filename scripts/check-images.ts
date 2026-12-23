@@ -94,7 +94,7 @@ async function checkImages() {
       
       if (error) {
         // 404는 파일이 없다는 의미
-        if (error.message.includes("404") || error.message.includes("not found") || error.statusCode === "404") {
+        if (error.message.includes("404") || error.message.includes("not found") || ("statusCode" in error && String(error.statusCode) === "404")) {
           return { exists: false, error: "404 Not Found" };
         }
         // 다른 오류

@@ -1,3 +1,8 @@
+import { checkEditorSession } from "../features/editor/session";
+import { restoreArticleImages } from "../utils/article-images";
+import { savePost } from "../features/editor/posts";
+import { uploadEditorImage } from "../features/editor/media";
+import { extractDominantColor } from "../features/editor/cover-color";
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { useNavigate } from "react-router";
@@ -6,8 +11,8 @@ import { supabase } from "../utils/supabase";
 import { Button } from "../components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card";
 import { getActiveCategories, type Category } from "../utils/categories";
-import { getAllAuthors, type Author } from "../utils/authors";
-import type { Post } from "../types/db";
+import { getAllAuthors } from "../utils/authors";
+import type { Post, Author } from "../types/db";
 import { markdownToHtml } from "../utils/markdown";
 
 export function meta({}: Route.MetaArgs) {
@@ -47,12 +52,10 @@ export default function AdminEdit({ params }: Route.ComponentProps) {
 
   useEffect(() => {
     async function checkAuth() {
-      const {
-        data: { session },
-      } = await supabase.auth.getSession();
+      const { session, loginPath } = await checkEditorSession(supabase);
 
       if (!session) {
-        navigate("/admin/login");
+        navigate(loginPath, { replace: true });
         return;
       }
 
@@ -113,7 +116,7 @@ export default function AdminEdit({ params }: Route.ComponentProps) {
           author_id: data.author_id || "",
           subtitle: data.subtitle || "",
           description: data.description || "",
-          content: data.content || "",
+          content: restoreArticleImages(data.slug, data.content || ""),
           cover_image: coverImage,
           background_color: data.background_color || "",
         });
@@ -150,168 +153,6 @@ export default function AdminEdit({ params }: Route.ComponentProps) {
     }
   }
 
-  /**
-   * Extract dominant color from an image
-   * Uses Canvas API to sample pixels and find the most common color
-   */
-  async function extractDominantColor(imageUrl: string): Promise<string> {
-    return new Promise((resolve, reject) => {
-      const img = new Image();
-      img.crossOrigin = "anonymous";
-      
-      img.onload = () => {
-        try {
-          const canvas = document.createElement("canvas");
-          const ctx = canvas.getContext("2d");
-          if (!ctx) {
-            reject(new Error("Canvas context not available"));
-            return;
-          }
-
-          // Resize for performance (sample smaller image)
-          const maxSize = 100;
-          const scale = Math.min(maxSize / img.width, maxSize / img.height);
-          canvas.width = img.width * scale;
-          canvas.height = img.height * scale;
-
-          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-
-          // Sample pixels (every 5th pixel for performance)
-          const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-          const pixels = imageData.data;
-          const colorCounts: Record<string, number> = {};
-          const sampleStep = 5;
-
-          for (let i = 0; i < pixels.length; i += sampleStep * 4) {
-            const r = pixels[i];
-            const g = pixels[i + 1];
-            const b = pixels[i + 2];
-            const a = pixels[i + 3];
-
-            // Skip transparent pixels
-            if (a < 128) continue;
-
-            // Quantize colors to reduce color space (group similar colors)
-            const qr = Math.round(r / 10) * 10;
-            const qg = Math.round(g / 10) * 10;
-            const qb = Math.round(b / 10) * 10;
-            const colorKey = `${qr},${qg},${qb}`;
-
-            colorCounts[colorKey] = (colorCounts[colorKey] || 0) + 1;
-          }
-
-          // Find most common color
-          let maxCount = 0;
-          let dominantColor = "255,255,255"; // Default to white
-
-          for (const [color, count] of Object.entries(colorCounts)) {
-            if (count > maxCount) {
-              maxCount = count;
-              dominantColor = color;
-            }
-          }
-
-          // Convert to hex
-          const [r, g, b] = dominantColor.split(",").map(Number);
-          const hex = `#${[r, g, b].map((x) => x.toString(16).padStart(2, "0")).join("")}`;
-
-          // Lighten the color for better readability (blend with white)
-          const lightenFactor = 0.85; // 85% original + 15% white
-          const lightR = Math.round(r * lightenFactor + 255 * (1 - lightenFactor));
-          const lightG = Math.round(g * lightenFactor + 255 * (1 - lightenFactor));
-          const lightB = Math.round(b * lightenFactor + 255 * (1 - lightenFactor));
-          const lightHex = `#${[lightR, lightG, lightB].map((x) => x.toString(16).padStart(2, "0")).join("")}`;
-
-          resolve(lightHex);
-        } catch (error) {
-          reject(error);
-        }
-      };
-
-      img.onerror = () => {
-        reject(new Error("Failed to load image"));
-      };
-
-      img.src = imageUrl;
-    });
-  }
-
-  async function uploadImage(file: File): Promise<string> {
-    const fileExt = file.name.split(".").pop();
-    const fileName = `${Date.now()}_${Math.random().toString(36).substring(7)}.${fileExt}`;
-    const filePath = `public/${fileName}`;
-
-    const { error: uploadError } = await supabase.storage
-      .from("images")
-      .upload(filePath, file, {
-        cacheControl: "3600",
-        upsert: false,
-      });
-
-    if (uploadError) {
-      throw new Error(`Upload failed: ${uploadError.message}`);
-    }
-
-    const {
-      data: { publicUrl },
-    } = supabase.storage.from("images").getPublicUrl(filePath);
-
-    return publicUrl;
-  }
-
-  async function uploadContentImage(
-    file: File
-  ): Promise<{ id: string; url: string; name: string; storagePath: string }> {
-    const {
-      data: { session },
-    } = await supabase.auth.getSession();
-    if (!session) {
-      throw new Error("User not authenticated");
-    }
-
-    const fileExt = file.name.split(".").pop();
-    const fileName = `${Date.now()}_${Math.random().toString(36).substring(7)}.${fileExt}`;
-    const filePath = `content/${fileName}`;
-
-    const { error: uploadError } = await supabase.storage
-      .from("images")
-      .upload(filePath, file, {
-        cacheControl: "3600",
-        upsert: false,
-      });
-
-    if (uploadError) {
-      throw new Error(`Upload failed: ${uploadError.message}`);
-    }
-
-    const {
-      data: { publicUrl },
-    } = supabase.storage.from("images").getPublicUrl(filePath);
-
-    const { data: imageRecord, error: dbError } = await supabase
-      .from("images")
-      .insert({
-        user_id: session.user.id,
-        storage_path: filePath,
-        public_url: publicUrl,
-        status: "temp",
-      })
-      .select("id")
-      .single();
-
-    if (dbError) {
-      await supabase.storage.from("images").remove([filePath]);
-      throw new Error(`Failed to record image: ${dbError.message}`);
-    }
-
-    return {
-      id: imageRecord.id,
-      url: publicUrl,
-      name: file.name,
-      storagePath: filePath,
-    };
-  }
-
   async function handleContentImagesChange(e: React.ChangeEvent<HTMLInputElement>) {
     const files = Array.from(e.target.files || []);
     if (files.length === 0) return;
@@ -320,7 +161,7 @@ export default function AdminEdit({ params }: Route.ComponentProps) {
     setError(null);
 
     try {
-      const uploadPromises = files.map((file) => uploadContentImage(file));
+      const uploadPromises = files.map((file) => uploadEditorImage(supabase, file));
       const results = await Promise.all(uploadPromises);
       setUploadedContentImages((prev) => [...prev, ...results]);
     } catch (uploadErr) {
@@ -353,138 +194,6 @@ export default function AdminEdit({ params }: Route.ComponentProps) {
     }
   }
 
-  function extractImageUrlsFromMarkdown(content: string): string[] {
-    const imageUrlRegex = /!\[.*?\]\((.*?)\)/g;
-    const urls: string[] = [];
-    let match;
-
-    while ((match = imageUrlRegex.exec(content)) !== null) {
-      const url = match[1];
-      if (url && !urls.includes(url)) {
-        urls.push(url);
-      }
-    }
-
-    return urls;
-  }
-
-  async function syncImageStatus(content: string): Promise<void> {
-    const imageUrls = extractImageUrlsFromMarkdown(content);
-
-    const {
-      data: { session },
-    } = await supabase.auth.getSession();
-    if (!session) return;
-
-    // Get all images (not just user's) that are temp or active or deleted
-    // We need to check all images to find matches, not just user's images
-    const { data: allImages, error: fetchError } = await supabase
-      .from("images")
-      .select("id, public_url, status, user_id")
-      .in("status", ["temp", "active", "deleted"]);
-
-    if (fetchError) {
-      console.error("Failed to fetch images:", fetchError);
-      return;
-    }
-
-    // Extract storage path from URL
-    function extractStoragePathFromUrl(url: string): string | null {
-      try {
-        const urlObj = new URL(url);
-        const pathMatch = urlObj.pathname.match(/\/storage\/v1\/object\/public\/images\/(.+)/);
-        return pathMatch ? pathMatch[1] : null;
-      } catch {
-        return null;
-      }
-    }
-
-    // Check if image exists in storage
-    async function checkStorageFileExists(storagePath: string): Promise<boolean> {
-      try {
-        const { data, error } = await supabase.storage
-          .from("images")
-          .download(storagePath);
-        return !error && data !== null;
-      } catch {
-        return false;
-      }
-    }
-
-    // Activate referenced images only. A single post cannot determine global usage.
-    const usedImageIds: string[] = [];
-    const imagesToRegister: Array<{ url: string; storagePath: string }> = [];
-
-    
-    // Check each image URL in content
-    for (const imageUrl of imageUrls) {
-      const existingImage = allImages?.find((img) => img.public_url === imageUrl);
-      
-      if (existingImage) {
-        // Image exists in table
-        if (existingImage.status === "temp") {
-          usedImageIds.push(existingImage.id);
-        } else if (existingImage.status === "deleted") {
-          // If deleted but used in content, reactivate it
-          const storagePath = extractStoragePathFromUrl(imageUrl);
-          if (storagePath) {
-            const exists = await checkStorageFileExists(storagePath);
-            if (exists) {
-              // Reactivate deleted image
-              const { error: reactivateError } = await supabase
-                .from("images")
-                .update({ status: "active" })
-                .eq("id", existingImage.id);
-              
-              if (reactivateError) {
-                console.error(`Failed to reactivate image ${existingImage.id}:`, reactivateError);
-              }
-            }
-          }
-        }
-      } else {
-        // Image not in table - check if it's a Supabase Storage URL and register it
-        const storagePath = extractStoragePathFromUrl(imageUrl);
-        if (storagePath && imageUrl.includes("supabase.co")) {
-          // Check if file exists in storage
-          const exists = await checkStorageFileExists(storagePath);
-          if (exists) {
-            imagesToRegister.push({ url: imageUrl, storagePath });
-          }
-        }
-      }
-    }
-
-    // Register new images that are used in content but not in table
-    for (const { url, storagePath } of imagesToRegister) {
-      const { error: insertError } = await supabase
-        .from("images")
-        .insert({
-          user_id: session.user.id,
-          storage_path: storagePath,
-          public_url: url,
-          status: "active", // Used in content, so mark as active
-        });
-
-      if (insertError) {
-        console.error(`Failed to register image ${url}:`, insertError);
-      }
-    }
-
-    if (usedImageIds.length > 0) {
-      const { error: activateError } = await supabase
-        .from("images")
-        .update({ status: "active" })
-        .in("id", usedImageIds);
-
-      if (activateError) {
-        console.error("Failed to activate images:", activateError);
-      }
-    }
-
-  }
-
-
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setIsSubmitting(true);
@@ -492,72 +201,18 @@ export default function AdminEdit({ params }: Route.ComponentProps) {
 
     try {
       let coverImageUrl = originalCoverImage;
-
-      // Upload image only if a new file was selected
       if (selectedFile) {
         setIsUploading(true);
         try {
-          coverImageUrl = await uploadImage(selectedFile);
-        } catch (uploadErr) {
-          setError(uploadErr instanceof Error ? uploadErr.message : "Failed to upload image");
+          coverImageUrl = (await uploadEditorImage(supabase, selectedFile)).url;
+        } finally {
           setIsUploading(false);
-          setIsSubmitting(false);
-          return;
-        }
-        setIsUploading(false);
-      }
-
-      const updateData: Record<string, unknown> = {
-        title: formData.title,
-        slug: formData.slug,
-        category: formData.category,
-        author_id: formData.author_id || null,
-        subtitle: formData.subtitle,
-        description: formData.description || formData.subtitle,
-        content: formData.content,
-        cover_image: coverImageUrl,
-        updated_at: new Date().toISOString(),
-      };
-      
-      // Only include background_color if it's set (field may not exist in DB yet)
-      // Try to update with background_color, but handle gracefully if field doesn't exist
-      if (formData.background_color && formData.background_color.trim() !== "") {
-        updateData.background_color = formData.background_color;
-      }
-      
-      const { error: updateError } = await supabase
-        .from("posts")
-        .update(updateData)
-        .eq("id", postId);
-      
-      // If error is about unknown column, try again without background_color
-      if (updateError) {
-        if (updateError.message.includes("column") && updateError.message.includes("background_color")) {
-          console.warn("background_color column not found, retrying without it");
-          delete updateData.background_color;
-          const { error: retryError } = await supabase
-            .from("posts")
-            .update(updateData)
-            .eq("id", postId);
-          
-          if (retryError) {
-            setError(`Error updating post: ${retryError.message}`);
-            setIsSubmitting(false);
-            return;
-          }
-        } else {
-          setError(updateError.message);
-          setIsSubmitting(false);
-          return;
         }
       }
-
-      // Activate referenced images without marking other posts’ images as temporary
-      await syncImageStatus(formData.content);
-
+      await savePost(supabase, formData, coverImageUrl, postId);
       navigate("/admin/dashboard");
     } catch (err) {
-      setError("An unexpected error occurred. Please try again.");
+      setError(err instanceof Error ? err.message : "글을 저장하지 못했습니다.");
       setIsSubmitting(false);
     }
   }

@@ -1,3 +1,4 @@
+import { checkEditorSession } from "../features/editor/session";
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { useNavigate } from "react-router";
@@ -7,7 +8,8 @@ import { Button } from "../components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card";
 import { LoadingScreen, LoadingSpinner } from "../components/ui/loading-spinner";
 import { ToastProvider, useToast } from "../components/ui/toast";
-import { getAllAuthors, type Author } from "../utils/authors";
+import type { Author } from "../types/db";
+import { getAllAuthors } from "../utils/authors";
 import { logError, formatErrorMessage } from "../utils/error-handler";
 import AuthorProfile from "../components/author-profile";
 import { createAuthorSlug } from "../utils/slug";
@@ -37,12 +39,10 @@ function AdminAuthorsContent() {
 
   useEffect(() => {
     async function checkAuth() {
-      const {
-        data: { session },
-      } = await supabase.auth.getSession();
+      const { session, loginPath } = await checkEditorSession(supabase);
 
       if (!session) {
-        navigate("/admin/login");
+        navigate(loginPath, { replace: true });
         return;
       }
 
