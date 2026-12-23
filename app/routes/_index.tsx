@@ -4,9 +4,8 @@ import type { Route } from "./+types/_index";
 import type { PostSummary } from "../utils/public-posts-types";
 import { missingMeta, pagedPath, pageNumber, publicMeta } from "../utils/public-seo";
 import { getCategoriesBySlugs, type Category } from "../utils/categories";
-import { getLatestPosts, getTotalPostsCount, getSeriesStories } from "../utils/supabase";
+import { getLatestPosts, getTotalPostsCount } from "../utils/supabase";
 import { LeadStory, StoryCard } from "../components/editorial";
-import { hasSeries, pauses } from "../config/editorial";
 import { authorPath } from "../utils/public-seo";
 
 interface LoaderData {
@@ -15,7 +14,6 @@ interface LoaderData {
   currentPage: number;
   totalPages: number;
   totalPosts: number;
-  showSeries: boolean;
 }
 
 export function meta({ data, matches }: Route.MetaArgs) {
@@ -32,17 +30,11 @@ export async function loader({ request }: Route.LoaderArgs): Promise<LoaderData>
   if (currentPage > totalPages) throw new Response("Not Found", { status: 404 });
   const posts = totalPosts === 0 ? [] : await getLatestPosts(currentPage === 1 ? 15 : 5, currentPage === 1 ? 0 : 15 + (currentPage - 2) * 5);
   const categories = await getCategoriesBySlugs([...new Set(posts.map(post => post.category))]);
-  let showSeries = hasSeries(posts.map(post => post.slug));
-  // On a longer archive, a curated installment can be outside this page.
-  if (!showSeries && totalPosts > posts.length && currentPage === 1) {
-    try { showSeries = hasSeries((await getSeriesStories(pauses.slugs)).map(post => post.slug)); }
-    catch { /* Optional navigation must not take down the journal. */ }
-  }
-  return { posts, categories, currentPage, totalPages, totalPosts, showSeries };
+  return { posts, categories, currentPage, totalPages, totalPosts };
 }
 
 export default function Index({ loaderData }: Route.ComponentProps) {
-  const { posts, categories, currentPage, totalPages, showSeries } = loaderData;
+  const { posts, categories, currentPage, totalPages } = loaderData;
 
   const [lead, ...others] = posts;
 
@@ -87,7 +79,6 @@ export default function Index({ loaderData }: Route.ComponentProps) {
       <div className="ed-shell">
         <div className="ed-rail">
           <span className="ed-kicker">Side B Journal</span>
-          {showSeries && <Link className="ed-series-link" to={pauses.path}>연재 · {pauses.title} ↗</Link>}
         </div>
         {lead ? <>
           <LeadStory story={lead} label={categories[lead.category]?.label || lead.category}>
