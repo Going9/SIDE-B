@@ -411,13 +411,10 @@ export default function AdminEdit({ params }: Route.ComponentProps) {
       }
     }
 
-    // Separate images into used and unused
+    // Activate referenced images only. A single post cannot determine global usage.
     const usedImageIds: string[] = [];
-    const unusedImageIds: string[] = [];
     const imagesToRegister: Array<{ url: string; storagePath: string }> = [];
 
-    // Find images that are already in the table
-    const existingImageUrls = new Set(allImages?.map((img) => img.public_url) || []);
     
     // Check each image URL in content
     for (const imageUrl of imageUrls) {
@@ -474,24 +471,6 @@ export default function AdminEdit({ params }: Route.ComponentProps) {
       }
     }
 
-    // Get user's images again after potential inserts
-    const { data: userImages } = await supabase
-      .from("images")
-      .select("id, public_url, status")
-      .eq("user_id", session.user.id)
-      .in("status", ["temp", "active"]);
-
-    if (!userImages || userImages.length === 0) {
-      return;
-    }
-
-    // Find unused images (active images not in content)
-    userImages.forEach((img) => {
-      if (!imageUrls.includes(img.public_url) && img.status === "active") {
-        unusedImageIds.push(img.id);
-      }
-    });
-
     if (usedImageIds.length > 0) {
       const { error: activateError } = await supabase
         .from("images")
@@ -503,16 +482,6 @@ export default function AdminEdit({ params }: Route.ComponentProps) {
       }
     }
 
-    if (unusedImageIds.length > 0) {
-      const { error: deactivateError } = await supabase
-        .from("images")
-        .update({ status: "temp" })
-        .in("id", unusedImageIds);
-
-      if (deactivateError) {
-        console.error("Failed to deactivate images:", deactivateError);
-      }
-    }
   }
 
 
@@ -583,7 +552,7 @@ export default function AdminEdit({ params }: Route.ComponentProps) {
         }
       }
 
-      // Sync image status: activate used images, deactivate unused images
+      // Activate referenced images without marking other posts’ images as temporary
       await syncImageStatus(formData.content);
 
       navigate("/admin/dashboard");
