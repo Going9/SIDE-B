@@ -400,7 +400,7 @@ function AdminWriteContent() {
   }
 
   /**
-   * Update image status: activate used images, deactivate unused images
+   * Activate referenced images without changing images used by other posts
    */
   async function syncImageStatus(content: string): Promise<void> {
     const imageUrls = extractImageUrlsFromMarkdown(content);
@@ -446,13 +446,10 @@ function AdminWriteContent() {
       }
     }
 
-    // Separate images into used and unused
+    // Activate referenced images only. A single post cannot determine global usage.
     const usedImageIds: string[] = [];
-    const unusedImageIds: string[] = [];
     const imagesToRegister: Array<{ url: string; storagePath: string }> = [];
 
-    // Find images that are already in the table
-    const existingImageUrls = new Set(allImages?.map((img) => img.public_url) || []);
     
     // Check each image URL in content
     for (const imageUrl of imageUrls) {
@@ -509,25 +506,6 @@ function AdminWriteContent() {
       }
     }
 
-    // Get user's images again after potential inserts
-    const { data: userImages } = await supabase
-      .from("images")
-      .select("id, public_url, status")
-      .eq("user_id", session.user.id)
-      .in("status", ["temp", "active"]);
-
-    if (!userImages || userImages.length === 0) {
-      return;
-    }
-
-    // Find unused images (active images not in content)
-    userImages.forEach((img) => {
-      if (!imageUrls.includes(img.public_url) && img.status === "active") {
-        unusedImageIds.push(img.id);
-      }
-    });
-
-    // Activate used images (temp -> active)
     if (usedImageIds.length > 0) {
       const { error: activateError } = await supabase
         .from("images")
@@ -539,17 +517,6 @@ function AdminWriteContent() {
       }
     }
 
-    // Deactivate unused images (active -> temp)
-    if (unusedImageIds.length > 0) {
-      const { error: deactivateError } = await supabase
-        .from("images")
-        .update({ status: "temp" })
-        .in("id", unusedImageIds);
-
-      if (deactivateError) {
-        console.error("Failed to deactivate images:", deactivateError);
-      }
-    }
   }
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
@@ -639,7 +606,7 @@ function AdminWriteContent() {
         }
       }
 
-      // Sync image status: activate used images, deactivate unused images
+      // Activate referenced images without marking other posts’ images as temporary
       await syncImageStatus(formData.content);
 
       showToast("게시글이 성공적으로 작성되었습니다!", "success");

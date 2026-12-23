@@ -7,6 +7,7 @@ import { Button } from "../components/ui/button";
 import type { Post } from "../types/db";
 import { getPostBySlug } from "../utils/supabase";
 import { markdownToHtml } from "../utils/markdown";
+import { restoreArticleImages } from "../utils/article-images";
 import { formatDateKST } from "../utils/date";
 import { handleImageError } from "../utils/image";
 import { createAuthorSlug } from "../utils/slug";
@@ -239,7 +240,7 @@ export default function ArticlePage({ loaderData }: Route.ComponentProps) {
           <div
             className="markdown-content prose prose-lg prose-slate dark:prose-invert max-w-none"
             dangerouslySetInnerHTML={{
-              __html: markdownToHtml(article.content),
+              __html: markdownToHtml(restoreArticleImages(article.slug, article.content)),
             }}
           />
         </div>
