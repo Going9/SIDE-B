@@ -7,7 +7,7 @@ import { getPostsByCategory } from "../utils/supabase";
 import { getAuthorBySlug, getAuthorByDisplayName } from "../utils/authors";
 import { markdownToHtml } from "../utils/markdown";
 import type { PostSummary } from "../utils/public-posts-types";
-import { missingMeta, pagedPath, pageNumber, publicMeta, slugPath } from "../utils/public-seo";
+import { authorPath, missingMeta, pagedPath, pageNumber, publicMeta, slugPath } from "../utils/public-seo";
 import {
   Card,
   CardContent,
@@ -54,7 +54,7 @@ export function meta({ data }: Route.MetaArgs) {
   const item = data.author || data.category;
   if (!item) return missingMeta();
   const title = data.author?.display_name || data.category?.label || "SIDE B";
-  const path = slugPath(data.author?.slug || data.category?.category || "");
+  const path = data.author ? authorPath(data.author.slug, data.author.display_name) : slugPath(data.category?.category || "");
   const n = data.currentPage ?? 1;
   return publicMeta(title + " | SIDE B" + (n > 1 ? " | " + n + "페이지" : ""), data.author?.bio || data.category?.description || title, pagedPath(path, n), data.author?.profile_image_url || data.posts?.[0]?.cover_image);
 }
@@ -139,7 +139,7 @@ export default function SlugPage({ loaderData }: Route.ComponentProps) {
   const { type, page, category, author, posts, categories } = loaderData;
 
   const n = loaderData.currentPage ?? 1;
-  const path = slugPath(author?.slug || category?.category || "");
+  const path = author ? authorPath(author.slug, author.display_name) : slugPath(category?.category || "");
   const pager = (n > 1 || loaderData.hasNext) && (
     <nav aria-label="페이지네이션" className="flex justify-center gap-6 py-8">
       {n > 1 && <Link to={pagedPath(path, n - 1)}>이전</Link>}

@@ -3,6 +3,12 @@ import type { MetaDescriptor } from "react-router";
 export const SITE_ORIGIN = "https://sideb.page";
 const defaultImage = "/side_b_favicon_v3_base.png";
 export const slugPath = (slug: string) => "/" + encodeURIComponent(slug);
+// The author editor historically persisted encodeURIComponent(display_name), whereas
+// migrations stored raw names. Both representations refer to the same public URL.
+export const authorPath = (slug: string | null, displayName: string) => {
+  const name = displayName.trim();
+  return slugPath(!slug || slug === encodeURIComponent(name) ? name : slug);
+};
 export const articlePath = (slug: string) => "/article" + slugPath(slug);
 export const pagedPath = (path: string, page = 1) => page === 1 ? path : path + "?page=" + page;
 

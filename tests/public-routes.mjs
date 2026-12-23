@@ -16,7 +16,7 @@ const posts = Array.from({length: 26}, (_,i) => ({
   cover_image: "/images/mini-cooper/mini-exterior.jpg", background_color: null, content
 }));
 const db = {
-  posts, authors: [{id:"a", slug:"gong",display_name:"공익규",profile_image_url:null,bio:"에디터"}],
+  posts, authors: [{id:"a", slug:"gong",display_name:"공익규",profile_image_url:null,bio:"에디터"},{id:"b",slug:encodeURIComponent("다른 필자"),display_name:"다른 필자",profile_image_url:null,bio:null}],
   categories: [{id:"c",slug:"life-tatste",label:"취향",description:"기록",is_active:true,display_order:1}],
   pages: [{id:"p",slug:"about",title:"소개",section:"정보",is_active:true,content:"FOOTER_BODY_ONLY"}, {id:"q",slug:"inactive",is_active:false}],
   site_settings: [{key:"site_description",value:"에디터의 기록"}],
@@ -77,13 +77,16 @@ test("canonical page alias, original category slug, author alias, and archive ne
     const r=await get(path); assert.equal(r.status,200);assert.ok(r.body.includes("?page=2"));
     if(path!=="/life-tatste") assert.ok(r.body.includes('rel="canonical" href="'+origin+'/gong"'));
   }
+  const legacyAuthor = "/"+encodeURIComponent("다른 필자");
+  const legacy = await get(legacyAuthor); assert.equal(legacy.status,200);
+  assert.ok(legacy.body.includes('rel="canonical" href="'+origin+legacyAuthor+'"'));
   const next=await get("/life-tatste?page=2");assert.equal(next.status,200);assert.ok(next.body.includes("포스트 25"));
   assert.equal((await get("/life-tatste?page=3")).status,404);
 });
 test("robots and dynamic sitemap: canonical public routes only; failure must not cache an empty index", async () => {
   assert.match(await readFile("build/client/robots.txt","utf8"),/Sitemap: https:\/\/sideb\.page\/sitemap.xml/);
   const r=await get("/sitemap.xml"); assert.equal(r.status,200);assert.match(r.headers.get("content-type"),/application\/xml/);
-  for(const path of ["/", "/article/"+mini,"/life-tatste","/gong","/about"]) assert.ok(r.body.includes("<loc>"+origin+path+"</loc>"));
+  for(const path of ["/", "/article/"+mini,"/life-tatste","/gong","/"+encodeURIComponent("다른 필자"),"/about"]) assert.ok(r.body.includes("<loc>"+origin+path+"</loc>"));
   for(const p of ["/admin/","/page/about","/inactive"]) assert.ok(!r.body.includes(p));
   outage=true;try { const r=await get("/sitemap.xml");assert.equal(r.status,503);assert.equal(r.headers.get("cache-control"),"no-store"); } finally {outage=false;}
 });

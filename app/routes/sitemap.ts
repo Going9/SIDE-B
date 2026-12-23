@@ -1,5 +1,5 @@
 import { supabase } from "../utils/supabase";
-import { SITE_ORIGIN, articlePath, slugPath } from "../utils/public-seo";
+import { SITE_ORIGIN, articlePath, authorPath, slugPath } from "../utils/public-seo";
 
 type Table = "posts" | "pages" | "authors" | "categories";
 async function paths(table: Table): Promise<string[]> {
@@ -13,7 +13,7 @@ async function paths(table: Table): Promise<string[]> {
     for (const row of (data ?? []) as unknown as { slug: string | null; display_name?: string }[]) {
       const slug = row.slug || row.display_name;
       if (!slug || slug.includes("/") || slug === "." || slug === "..") continue;
-      const path = table === "posts" ? articlePath(slug) : slugPath(slug);
+      const path = table === "posts" ? articlePath(slug) : table === "authors" ? authorPath(row.slug, row.display_name || slug) : slugPath(slug);
       if (path !== "/sitemap.xml" && path !== "/robots.txt") result.push(path);
     }
     if (!data || data.length < 250) return result;
