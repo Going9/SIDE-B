@@ -1,7 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
-import type { Post, Author } from "../types/db";
+import type { Article, PostSummary, PublicAuthor } from "./public-posts-types";
 import { logError } from "./error-handler";
-import { getAuthorsByIds } from "./authors";
 
 // 1. 환경 변수에서 키 가져오기
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
@@ -17,158 +16,42 @@ if (!supabaseUrl || !supabaseAnonKey) {
 // 3. 클라이언트 생성
 export const supabase = createClient(supabaseUrl, supabaseAnonKey);
 
-/**
- * Fetch the latest posts from Supabase with pagination
- */
-export async function getLatestPosts(
-  limit: number = 4,
-  offset: number = 0
-): Promise<Post[]> {
-  const { data, error } = await supabase
-    .from("posts")
-    .select("*")
-    .order("created_at", { ascending: false })
-    .range(offset, offset + limit - 1);
-
-  if (error) {
-    logError(error, { component: "supabase", action: "getLatestPosts" });
-    throw new Error(`Failed to fetch posts: ${error.message}`);
+// The list view never needs article bodies. Use an explicit projection rather than
+// relying on a foreign-key embed (older installations have a different author FK).
+const summaryFields = "id,slug,title,subtitle,description,category,cover_image,created_at,author_id";
+const detailFields = `${summaryFields},content,background_color,updated_at`;
+async function withAuthors<T extends PostSummary>(rows: (T & { author_id: string | null })[]): Promise<T[]> {
+  const ids = [...new Set(rows.flatMap(row => row.author_id ? [row.author_id] : []))];
+  const authors = new Map<string, PublicAuthor>();
+  if (ids.length) {
+    const { data, error } = await supabase.from("authors").select("id,slug,display_name,profile_image_url").in("id", ids);
+    if (error) logError(error, { component: "supabase", action: "publicAuthors" });
+    for (const author of data ?? []) authors.set(author.id, author);
   }
-
-  const posts = (data || []) as Post[];
-
-  // Load authors separately if author_id exists
-  const authorIds = posts
-    .map((post) => post.author_id)
-    .filter((id): id is string => id !== null && id !== undefined);
-
-  if (authorIds.length > 0) {
-    const authors = await getAuthorsByIds(authorIds);
-    return posts.map((post) => ({
-      ...post,
-      author: post.author_id ? authors[post.author_id] || null : null,
-    }));
-  }
-
-  return posts;
+  return rows.map(row => ({ ...row, author: row.author_id ? authors.get(row.author_id) : undefined }));
 }
 
-/**
- * Get total count of posts
- */
+export const ARCHIVE_SIZE = 24;
+async function listPosts(limit: number, offset: number, filter?: ["category" | "author_id", string]): Promise<PostSummary[]> {
+  let query = supabase.from("posts").select(summaryFields);
+  if (filter) query = query.eq(filter[0], filter[1]);
+  const { data, error } = await query.order("created_at", { ascending: false }).order("id").range(offset, offset + limit - 1);
+  if (error) throw error;
+  return withAuthors<PostSummary>(data ?? []);
+}
+
+export const getLatestPosts = (limit = 4, offset = 0) => listPosts(limit, offset);
+export const getPostsByCategory = (slug: string, page: number) => listPosts(ARCHIVE_SIZE + 1, (page - 1) * ARCHIVE_SIZE, ["category", slug]);
+export const getPostsByAuthor = (id: string, page: number) => listPosts(ARCHIVE_SIZE + 1, (page - 1) * ARCHIVE_SIZE, ["author_id", id]);
+
 export async function getTotalPostsCount(): Promise<number> {
-  const { count, error } = await supabase
-    .from("posts")
-    .select("*", { count: "exact", head: true });
-
-  if (error) {
-    logError(error, { component: "supabase", action: "getTotalPostsCount" });
-    throw new Error(`Failed to fetch posts count: ${error.message}`);
-  }
-
-  return count || 0;
+  const { count, error } = await supabase.from("posts").select("id", { count: "exact", head: true });
+  if (error) throw error;
+  return count ?? 0;
 }
 
-export async function getPostsByCategory(
-  category: string
-): Promise<Post[]> {
-  const { data, error } = await supabase
-    .from("posts")
-    .select("*")
-    .eq("category", category)
-    .order("created_at", { ascending: false });
-
-  if (error) {
-    logError(error, {
-      component: "supabase",
-      action: "getPostsByCategory",
-      metadata: { category },
-    });
-    throw new Error(`Failed to fetch posts by category: ${error.message}`);
-  }
-
-  const posts = (data || []) as Post[];
-
-  // Load authors separately if author_id exists
-  const authorIds = posts
-    .map((post) => post.author_id)
-    .filter((id): id is string => id !== null && id !== undefined);
-
-  if (authorIds.length > 0) {
-    const authors = await getAuthorsByIds(authorIds);
-    return posts.map((post) => ({
-      ...post,
-      author: post.author_id ? authors[post.author_id] || null : null,
-    }));
-  }
-
-  return posts;
-}
-
-export async function getPostBySlug(slug: string): Promise<Post | null> {
-  const { data, error } = await supabase
-    .from("posts")
-    .select("*")
-    .eq("slug", slug)
-    .single();
-
-  if (error) {
-    if (error.code === "PGRST116") return null;
-    logError(error, {
-      component: "supabase",
-      action: "getPostBySlug",
-      metadata: { slug },
-    });
-    throw new Error(`Failed to fetch post: ${error.message}`);
-  }
-
-  const post = data as Post;
-
-  // Load author separately if author_id exists
-  if (post.author_id) {
-    const authors = await getAuthorsByIds([post.author_id]);
-    return {
-      ...post,
-      author: authors[post.author_id] || null,
-    };
-  }
-
-  return post;
-}
-
-/**
- * Get posts by author ID
- */
-export async function getPostsByAuthor(authorId: string): Promise<Post[]> {
-  const { data, error } = await supabase
-    .from("posts")
-    .select("*")
-    .eq("author_id", authorId)
-    .order("created_at", { ascending: false });
-
-  if (error) {
-    logError(error, {
-      component: "supabase",
-      action: "getPostsByAuthor",
-      metadata: { authorId },
-    });
-    throw new Error(`Failed to fetch posts by author: ${error.message}`);
-  }
-
-  const posts = (data || []) as Post[];
-
-  // Load authors separately if author_id exists
-  const authorIds = posts
-    .map((post) => post.author_id)
-    .filter((id): id is string => id !== null && id !== undefined);
-
-  if (authorIds.length > 0) {
-    const authors = await getAuthorsByIds(authorIds);
-    return posts.map((post) => ({
-      ...post,
-      author: post.author_id ? authors[post.author_id] || null : null,
-    }));
-  }
-
-  return posts;
+export async function getPostBySlug(slug: string): Promise<Article | null> {
+  const { data, error } = await supabase.from("posts").select(detailFields).eq("slug", slug).maybeSingle();
+  if (error) throw error;
+  return data ? (await withAuthors<Article>([data]))[0] : null;
 }

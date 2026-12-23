@@ -1,19 +1,19 @@
 import { Link, useNavigate } from "react-router";
 import { memo } from "react";
-import type { Post } from "../types/db";
+import type { PostSummary } from "../utils/public-posts-types";
 import type { Category } from "../utils/categories";
 import { formatDateKST } from "../utils/date";
 import { handleImageError } from "../utils/image";
-import AuthorProfile from "./author-profile";
 import { createAuthorSlug } from "../utils/slug";
 
 interface PostCardProps {
-  post: Post;
+  post: PostSummary;
   category: Category | null;
+  priority?: boolean;
   isLarge?: boolean;
 }
 
-function PostCard({ post, category, isLarge = false }: PostCardProps) {
+function PostCard({ post, category, isLarge = false, priority = false }: PostCardProps) {
   const navigate = useNavigate();
   const categoryLabel = category?.label || post.category;
 
@@ -40,7 +40,8 @@ function PostCard({ post, category, isLarge = false }: PostCardProps) {
                 src={post.cover_image}
                 alt={post.title}
                 className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-110"
-                loading="lazy"
+                loading={priority ? "eager" : "lazy"}
+                fetchPriority={priority ? "high" : undefined}
                 decoding="async"
                 onError={handleImageError}
               />

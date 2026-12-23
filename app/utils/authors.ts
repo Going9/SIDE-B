@@ -82,7 +82,7 @@ export async function getAuthorBySlug(slug: string): Promise<Author | null> {
   if (error) {
     if (error.code === "PGRST116") return null; // Not found
     logError(error, { component: "authors", action: "getAuthorBySlug", metadata: { slug } });
-    return null;
+    throw error;
   }
 
   return (data as Author) || null;
@@ -102,7 +102,7 @@ export async function getAuthorByDisplayName(displayName: string): Promise<Autho
   if (error) {
     if (error.code === "PGRST116") return null; // Not found
     logError(error, { component: "authors", action: "getAuthorByDisplayName", metadata: { displayName } });
-    return null;
+    throw error;
   }
 
   return (data as Author) || null;

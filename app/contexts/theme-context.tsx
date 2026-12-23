@@ -34,31 +34,17 @@ function applyTheme(theme: Theme) {
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  // Initialize theme from localStorage or system preference
-  const getInitialTheme = (): Theme => {
-    if (typeof window === "undefined") return "light";
-    
-    const saved = localStorage.getItem("theme") as Theme | null;
-    if (saved === "light" || saved === "dark") {
-      return saved;
-    }
-    
-    // Check system preference
-    const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
-    return prefersDark ? "dark" : "light";
-  };
-
-  const [theme, setThemeState] = useState<Theme>(getInitialTheme);
-
+  // Match the server's initial render. The head script applies the preferred
+  // CSS theme before paint; synchronize component state only after hydration.
+  const [theme, setThemeState] = useState<Theme>("light");
+  const [ready, setReady] = useState(false);
   useEffect(() => {
-    // Apply initial theme immediately
-    applyTheme(theme);
+    setThemeState(document.documentElement.classList.contains("dark") ? "dark" : "light");
+    setReady(true);
   }, []);
-
   useEffect(() => {
-    // Apply theme whenever it changes
-    applyTheme(theme);
-  }, [theme]);
+    if (ready) applyTheme(theme);
+  }, [theme, ready]);
 
   const toggleTheme = () => {
     setThemeState((prev) => {

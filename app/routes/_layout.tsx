@@ -1,4 +1,4 @@
-import { Outlet, useNavigation, useLocation } from "react-router";
+import { Outlet, useNavigation } from "react-router";
 import { useEffect, useState } from "react";
 import type { Route } from "./+types/_layout";
 import { Header } from "../components/header";
@@ -8,12 +8,12 @@ import { getActiveCategories, type Category } from "../utils/categories";
 import { getSiteSetting } from "../utils/site-settings";
 import { getActivePagesBySection } from "../utils/pages";
 import { logError } from "../utils/error-handler";
-import type { Page } from "../types/db";
+import type { FooterPage } from "../utils/public-posts-types";
 
 interface LoaderData {
   categories: Category[];
   siteDescription: string;
-  pagesBySection: Record<string, Page[]>;
+  pagesBySection: Record<string, FooterPage[]>;
 }
 
 export function meta({ data }: Route.MetaArgs) {
@@ -51,17 +51,15 @@ export async function loader(): Promise<LoaderData> {
   }
 }
 
-function LayoutContent({ loaderData }: Route.ComponentProps) {
+function LayoutContent({ loaderData }: { loaderData: LoaderData }) {
   const { theme, toggleTheme } = useTheme();
   const { categories, siteDescription, pagesBySection } = loaderData;
   const navigation = useNavigation();
-  const location = useLocation();
   const [isNavigating, setIsNavigating] = useState(false);
 
   // Detect navigation state changes
   useEffect(() => {
-    const isActive = navigation.state === "loading" || navigation.state === "submitting" || 
-                     (navigation.location && navigation.location.pathname !== location.pathname);
+    const isActive = navigation.state !== "idle";
     
     if (isActive) {
       setIsNavigating(true);
@@ -73,7 +71,7 @@ function LayoutContent({ loaderData }: Route.ComponentProps) {
       }, 200);
       return () => clearTimeout(timer);
     }
-  }, [navigation.state, navigation.location, location.pathname, isNavigating]);
+  }, [navigation.state, isNavigating]);
 
   return (
     <div className="min-h-screen flex flex-col bg-white dark:bg-gray-900 text-[#111111] dark:text-gray-100 transition-colors">

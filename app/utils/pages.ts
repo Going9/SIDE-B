@@ -1,5 +1,6 @@
 import { supabase } from "./supabase";
 import { logError } from "./error-handler";
+import type { FooterPage } from "./public-posts-types";
 import type { Page } from "../types/db";
 
 /**
@@ -18,7 +19,7 @@ export async function getPageBySlug(slug: string): Promise<Page | null> {
       return null; // Not found
     }
     logError(error, { component: "pages", action: "getPageBySlug", metadata: { slug } });
-    return null;
+    throw error;
   }
 
   return (data as Page) || null;
@@ -46,10 +47,10 @@ export async function getAllPages(): Promise<Page[]> {
 /**
  * Get active pages grouped by section (for footer)
  */
-export async function getActivePagesBySection(): Promise<Record<string, Page[]>> {
+export async function getActivePagesBySection(): Promise<Record<string, FooterPage[]>> {
   const { data, error } = await supabase
     .from("pages")
-    .select("*")
+    .select("id,slug,title,section")
     .eq("is_active", true)
     .order("section", { ascending: true })
     .order("display_order", { ascending: true })
@@ -61,13 +62,13 @@ export async function getActivePagesBySection(): Promise<Record<string, Page[]>>
   }
 
   // Group pages by section
-  const grouped: Record<string, Page[]> = {};
+  const grouped: Record<string, FooterPage[]> = {};
   (data || []).forEach((page) => {
     const section = page.section || "정보";
     if (!grouped[section]) {
       grouped[section] = [];
     }
-    grouped[section].push(page as Page);
+    grouped[section].push(page);
   });
 
   return grouped;

@@ -3,12 +3,11 @@ import type { Route } from "./+types/page.$slug";
 import { getPageBySlug } from "../utils/pages";
 import { markdownToHtml } from "../utils/markdown";
 
-export function meta({ params, data }: Route.MetaArgs) {
+import { missingMeta, publicMeta, slugPath } from "../utils/public-seo";
+
+export function meta({ data }: Route.MetaArgs) {
   const page = data?.page;
-  if (!page) {
-    return [{ title: "페이지를 찾을 수 없습니다 | SIDE B" }];
-  }
-  return [{ title: `${page.title} | SIDE B` }];
+  return page ? publicMeta(page.title + " | SIDE B", page.title, slugPath(page.slug), page.image_url) : missingMeta();
 }
 
 export async function loader({ params }: Route.LoaderArgs) {

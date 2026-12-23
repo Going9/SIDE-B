@@ -4,7 +4,8 @@ import { useTheme } from "../contexts/theme-context";
 import type { Route } from "./+types/article.$slug";
 import { getCategoryBySlug, type Category } from "../utils/categories";
 import { Button } from "../components/ui/button";
-import type { Post } from "../types/db";
+import type { Article } from "../utils/public-posts-types";
+import { SITE_ORIGIN, articlePath, imageUrl, jsonLd, missingMeta, publicMeta } from "../utils/public-seo";
 import { getPostBySlug } from "../utils/supabase";
 import { markdownToHtml } from "../utils/markdown";
 import { restoreArticleImages } from "../utils/article-images";
@@ -13,22 +14,14 @@ import { handleImageError } from "../utils/image";
 import { createAuthorSlug } from "../utils/slug";
 
 interface LoaderData {
-  article: Post;
+  article: Article;
   category: Category | null;
 }
 
-export function meta({ params, data }: Route.MetaArgs) {
+export function meta({ data }: Route.MetaArgs) {
   const article = data?.article;
-  if (!article) {
-    return [{ title: "기사를 찾을 수 없습니다 | SIDE B" }];
-  }
-  return [
-    { title: `${article.title} | SIDE B` },
-    {
-      name: "description",
-      content: article.subtitle,
-    },
-  ];
+  if (!article) return missingMeta();
+  return publicMeta(article.title + " | SIDE B", article.subtitle || article.description || article.title, articlePath(article.slug), article.cover_image, "article");
 }
 
 export async function loader({ params }: Route.LoaderArgs): Promise<LoaderData> {
@@ -121,6 +114,15 @@ export default function ArticlePage({ loaderData }: Route.ComponentProps) {
 
   return (
     <article className="w-full min-h-screen">
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd({
+        "@context": "https://schema.org", "@type": "BlogPosting",
+        headline: article.title, description: article.subtitle || article.description || undefined,
+        mainEntityOfPage: SITE_ORIGIN + articlePath(article.slug), inLanguage: "ko",
+        datePublished: article.created_at, dateModified: article.updated_at || undefined,
+        image: article.cover_image ? imageUrl(article.cover_image) : undefined,
+        author: article.author ? { "@type": "Person", name: article.author.display_name } : undefined,
+        publisher: { "@type": "Organization", name: "SIDE B", url: SITE_ORIGIN }
+      }) }} />
       {/* Hero Section - Two Column Layout */}
       <section className="w-full min-h-screen flex flex-col lg:flex-row bg-white dark:bg-gray-900 transition-colors">
         {/* Left Column - Cover Image */}
@@ -131,6 +133,7 @@ export default function ArticlePage({ loaderData }: Route.ComponentProps) {
               alt={article.title}
               className="w-full h-full object-cover"
               loading="eager"
+              fetchPriority="high"
               decoding="async"
               onError={handleImageError}
             />

@@ -1,18 +1,16 @@
 import { data } from "react-router";
 import type { Route } from "./+types/$slug";
 import { getPageBySlug } from "../utils/pages";
-import { getCategoryBySlug, isValidCategory } from "../utils/categories";
-import { getPostsByAuthor } from "../utils/supabase";
+import { getCategoryBySlug } from "../utils/categories";
+import { ARCHIVE_SIZE, getPostsByAuthor } from "../utils/supabase";
 import { getPostsByCategory } from "../utils/supabase";
 import { getAuthorBySlug, getAuthorByDisplayName } from "../utils/authors";
 import { markdownToHtml } from "../utils/markdown";
-import type { Post } from "../types/db";
+import type { PostSummary } from "../utils/public-posts-types";
+import { authorPath, missingMeta, pagedPath, pageNumber, publicMeta, slugPath } from "../utils/public-seo";
 import {
   Card,
   CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
 } from "../components/ui/card";
 import { Link } from "react-router";
 import { formatDateKSTFull } from "../utils/date";
@@ -40,38 +38,28 @@ interface LoaderData {
   author?: {
     id: string;
     display_name: string;
+    slug: string;
     bio: string | null;
     profile_image_url: string | null;
   };
-  posts?: Post[];
+  posts?: PostSummary[];
+  currentPage?: number;
+  hasNext?: boolean;
   categories?: Record<string, Category | null>;
 }
 
-export function meta({ params, data }: Route.MetaArgs) {
-  const slug = params.slug || "";
-  
-  if (data?.type === "page" && data.page) {
-    return [{ title: `${data.page.title} | SIDE B` }];
-  }
-  
-  if (data?.type === "category" && data.category) {
-    return [
-      { title: `${data.category.label} | SIDE B` },
-      {
-        name: "description",
-        content: data.category.description || "카테고리 페이지",
-      },
-    ];
-  }
-  
-  if (data?.type === "author" && data.author) {
-    return [{ title: `${data.author.display_name} | SIDE B` }];
-  }
-  
-  return [{ title: `${slug} | SIDE B` }];
+export function meta({ data }: Route.MetaArgs) {
+  if (!data) return missingMeta();
+  if (data.page) return publicMeta(data.page.title + " | SIDE B", data.page.title, slugPath(data.page.slug), data.page.image_url);
+  const item = data.author || data.category;
+  if (!item) return missingMeta();
+  const title = data.author?.display_name || data.category?.label || "SIDE B";
+  const path = data.author ? authorPath(data.author.slug, data.author.display_name) : slugPath(data.category?.category || "");
+  const n = data.currentPage ?? 1;
+  return publicMeta(title + " | SIDE B" + (n > 1 ? " | " + n + "페이지" : ""), data.author?.bio || data.category?.description || title, pagedPath(path, n), data.author?.profile_image_url || data.posts?.[0]?.cover_image);
 }
 
-export async function loader({ params }: Route.LoaderArgs): Promise<LoaderData> {
+export async function loader({ params, request }: Route.LoaderArgs): Promise<LoaderData> {
   const slug = params.slug;
 
   if (!slug) {
@@ -95,15 +83,17 @@ export async function loader({ params }: Route.LoaderArgs): Promise<LoaderData> 
 
   // Second, check if this is an author (by slug)
   // Try slug first, then fallback to display_name for backward compatibility
+  const currentPage = pageNumber(request);
   let author = await getAuthorBySlug(slug);
   if (!author) {
-    // Fallback: try decoding slug as display_name (for existing data without slug)
-    const decodedName = decodeURIComponent(slug);
-    author = await getAuthorByDisplayName(decodedName);
+    // React Router has already decoded the path parameter.
+    author = await getAuthorByDisplayName(slug);
   }
   if (author) {
     // Fetch posts by this author
-    const posts = await getPostsByAuthor(author.id);
+    const rows = await getPostsByAuthor(author.id, currentPage);
+    if (currentPage > 1 && !rows.length) throw data(null, { status: 404 });
+    const posts = rows.slice(0, ARCHIVE_SIZE);
     
     // Load categories for all posts
     const categorySlugs = [...new Set(posts.map((post) => post.category))];
@@ -114,27 +104,24 @@ export async function loader({ params }: Route.LoaderArgs): Promise<LoaderData> 
       author: {
         id: author.id,
         display_name: author.display_name,
+        slug: author.slug || author.display_name,
         bio: author.bio,
         profile_image_url: author.profile_image_url,
       },
-      posts,
+      posts, currentPage, hasNext: rows.length > ARCHIVE_SIZE,
       categories,
     };
   }
 
   // Third, check if it's a category
-  const isValid = await isValidCategory(slug);
-  if (!isValid) {
-    throw data(null, { status: 404 });
-  }
-
   const category = await getCategoryBySlug(slug);
   if (!category) {
     throw data(null, { status: 404 });
   }
 
   // Fetch posts from Supabase for this category
-  const posts = await getPostsByCategory(category.slug);
+  const rows = await getPostsByCategory(category.slug, currentPage);
+  if (currentPage > 1 && !rows.length) throw data(null, { status: 404 });
 
   return {
     type: "category",
@@ -144,12 +131,21 @@ export async function loader({ params }: Route.LoaderArgs): Promise<LoaderData> 
       description: category.description,
       category: category.slug,
     },
-    posts,
+    posts: rows.slice(0, ARCHIVE_SIZE), currentPage, hasNext: rows.length > ARCHIVE_SIZE,
   };
 }
 
 export default function SlugPage({ loaderData }: Route.ComponentProps) {
   const { type, page, category, author, posts, categories } = loaderData;
+
+  const n = loaderData.currentPage ?? 1;
+  const path = author ? authorPath(author.slug, author.display_name) : slugPath(category?.category || "");
+  const pager = (n > 1 || loaderData.hasNext) && (
+    <nav aria-label="페이지네이션" className="flex justify-center gap-6 py-8">
+      {n > 1 && <Link to={pagedPath(path, n - 1)}>이전</Link>}
+      {loaderData.hasNext && <Link to={pagedPath(path, n + 1)}>다음</Link>}
+    </nav>
+  );
 
   // Render page if it's a page
   if (type === "page" && page) {
@@ -239,6 +235,7 @@ export default function SlugPage({ loaderData }: Route.ComponentProps) {
           </section>
         )}
 
+        {pager}
         {/* Empty State */}
         {posts.length === 0 && (
           <section className="w-full py-16 px-6">
@@ -281,7 +278,7 @@ export default function SlugPage({ loaderData }: Route.ComponentProps) {
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                 {posts.map((post) => (
-                  <Link key={post.id} to={`/article/${post.slug}`} className="block h-full group">
+                  <div key={post.id} className="relative block h-full group">
                     <Card className="h-full overflow-hidden transition-all duration-300 flex flex-col group/article hover:shadow-lg dark:hover:shadow-gray-900/20 bg-[#faf9f6] dark:bg-[#1a1a1a] shadow-sm border border-gray-200/50 dark:border-gray-800/50 dark:shadow-gray-900/30 dark:hover:shadow-gray-900/50">
                       {/* Cover Image */}
                       {post.cover_image && post.cover_image.trim() !== "" ? (
@@ -322,7 +319,7 @@ export default function SlugPage({ loaderData }: Route.ComponentProps) {
                         <div className="flex flex-col min-w-0">
                           {/* Title */}
                           <h2 className="font-semibold text-[#1a1a1a] dark:text-[#f5f5f5] leading-tight tracking-tight mb-2 group-hover:opacity-70 transition-opacity text-base md:text-lg">
-                            {post.title}
+                            <Link to={`/article/${post.slug}`} className="after:absolute after:inset-0">{post.title}</Link>
                           </h2>
 
                           {/* Description */}
@@ -346,8 +343,7 @@ export default function SlugPage({ loaderData }: Route.ComponentProps) {
                           <div className="flex items-center justify-end gap-2 pt-3 mt-3 border-t border-gray-200/50 dark:border-gray-800/50 flex-shrink-0">
                             <Link
                               to={`/${post.author.slug || createAuthorSlug(post.author.display_name)}`}
-                              onClick={(e) => e.stopPropagation()}
-                              className="flex items-center gap-2 hover:opacity-70 transition-opacity"
+                              className="relative z-10 flex items-center gap-2 hover:opacity-70 transition-opacity"
                             >
                               <div className="w-8 h-8 rounded-full overflow-hidden bg-gray-200 dark:bg-gray-700 flex-shrink-0 ring-1 ring-gray-300 dark:ring-gray-600">
                                 {post.author.profile_image_url ? (
@@ -373,12 +369,13 @@ export default function SlugPage({ loaderData }: Route.ComponentProps) {
                         )}
                       </CardContent>
                     </Card>
-                  </Link>
+                  </div>
                 ))}
               </div>
             )}
           </div>
         </section>
+        {pager}
       </div>
     );
   }
