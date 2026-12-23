@@ -1,0 +1,54 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { PGlite } from "@electric-sql/pglite";
+import { restoreArticleImages } from "../app/utils/article-images";
+const sql=(path:string)=>readFile(new URL("../supabase/"+path,import.meta.url),"utf8");
+const src="https://project.example/storage/v1/object/public/images/";
+const issue="why-drive-mini-cooper-in-tesla-era";
+const archived = ["본문 before","![fsd.jpg](https://bozrdjbefmxldimfhrbn.supabase.co/storage/v1/object/public/images/content/1766039004911_7scov57.jpg)","출처: 코리아중앙데일리","![car-7037130_1280.jpg](https://bozrdjbefmxldimfhrbn.supabase.co/storage/v1/object/public/images/content/1766039677583_5mv4jk.jpg)","![cassettes-5148645_1280.jpg](https://bozrdjbefmxldimfhrbn.supabase.co/storage/v1/object/public/images/content/1766039884474_qdb4oq.jpg)","![bmw-3342135_1280.jpg](https://bozrdjbefmxldimfhrbn.supabase.co/storage/v1/object/public/images/content/1766040058631_n9028.jpg)","본문 after"].join("\n");
+
+test("transactional media references across four sources and guarded article normalization", async()=>{
+ const db=new PGlite(), uid="11111111-1111-4111-8111-111111111111";
+ try {
+  await db.exec(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
+   CREATE SCHEMA auth; CREATE TABLE auth.users(id uuid PRIMARY KEY); INSERT INTO auth.users VALUES ('${uid}');
+   CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS 'SELECT nullif(current_setting(''request.jwt.claim.sub'',true),'''')::uuid';
+   CREATE TABLE public.posts(id uuid DEFAULT gen_random_uuid() PRIMARY KEY,title text, slug text UNIQUE,category text,author_id uuid,subtitle text,description text,content text,cover_image text,background_color text,updated_at timestamptz);
+   CREATE TABLE public.images(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),storage_path text,status text,user_id uuid);
+   CREATE TABLE public.pages(id uuid DEFAULT gen_random_uuid(),content text,image_url text);
+   CREATE TABLE public.authors(id uuid DEFAULT gen_random_uuid(),user_id uuid,profile_image_url text);
+   CREATE TABLE public.site_settings(key text PRIMARY KEY,value text);`);
+  await db.exec(await sql("migrations/013_pause_image_cleanup_and_add_editors.sql"));
+  await db.exec(await sql("migrations/014_editor_post_rpc.sql"));
+  await db.query("INSERT INTO public.posts(title,slug,content,cover_image) VALUES('Seed','seed',$1,$2)",[`![legacy](${src}content/retired.jpg)\n\n![index](/images/blog/index.jpg)`,src+"public/legacy.jpg"]);
+  await db.query("INSERT INTO public.posts(title,slug,content) VALUES('Mini',$1,$2)",[issue,archived]);
+  await db.query("INSERT INTO public.pages(content,image_url) VALUES($1,$2)",[`<img src="${src}content/photo%20%281%29.jpg?rev=1"><img src="${src}content/real space.jpg">`,src+"content/shared"]);
+  await db.query("INSERT INTO public.authors(user_id,profile_image_url) VALUES($1,$2)",[uid,src+"content/shared"]);
+  await db.query("INSERT INTO public.site_settings VALUES('logo',$1)",[src+"content/shared"]);
+  await db.exec("SET sideb.media_project_origin='https://project.example'");
+  await db.exec(await sql("migrations/015_media_reference_graph.sql"));
+  const refs=async(path:string)=>(await db.query<{owner_table:string}>("SELECT owner_table FROM sideb_private.media_refs WHERE asset_path=$1 ORDER BY owner_table",[path])).rows.map(r=>r.owner_table);
+  assert.deepEqual(await refs("content/retired.jpg"),["posts"]); assert.deepEqual(await refs("/images/blog/index.jpg"),["posts"]);
+  assert.deepEqual(await refs("content/photo (1).jpg"),["pages"]);assert.deepEqual(await refs("content/real space.jpg"),["pages"]);assert.deepEqual(await refs("content/real"),[]);assert.deepEqual(await refs("content/shared"),["authors","pages","site_settings"]);
+  await db.query("INSERT INTO sideb_private.editors(user_id) VALUES ($1)",[uid]);await db.exec(`SET request.jwt.claim.sub='${uid}'`);
+  await db.query("INSERT INTO public.images(storage_path,status) VALUES ('content/shared','temp'),('content/unrelated','temp')");
+  const save=async(id:string|null,slug:string,content:string,paths:string[]=[])=> (await db.query<{id:string}>("SELECT public.save_editor_post_v1($1,$2,$3) AS id",[id,JSON.stringify({slug,title:slug,content}),paths])).rows[0].id;
+  await db.exec("GRANT USAGE ON SCHEMA auth TO authenticated; GRANT INSERT,UPDATE,DELETE,SELECT ON public.posts TO authenticated; ALTER TABLE public.posts ENABLE ROW LEVEL SECURITY; CREATE POLICY editor_posts ON public.posts TO authenticated USING(public.is_sideb_editor()) WITH CHECK(public.is_sideb_editor()); SET ROLE authenticated");
+  await assert.rejects(db.query("SELECT * FROM sideb_private.media_refs"),/permission denied/);
+  const id=await save(null,"new",`![shared](${src}content/shared)`,["content/unrelated"]);await db.exec("RESET ROLE");
+  assert.deepEqual((await db.query("SELECT status FROM public.images ORDER BY storage_path")).rows,[{status:"active"},{status:"temp"}]);
+  assert.deepEqual(await refs("content/shared"),["authors","pages","posts","site_settings"]);
+  await assert.rejects(save(id,"new",`![bad](${src}content/missing)`),/Unregistered image/);
+  assert.deepEqual(await refs("content/missing"),[]);assert.deepEqual(await refs("content/shared"),["authors","pages","posts","site_settings"]);
+  await save(id,"new","![static](/images/blog/new.jpg)");await db.query("DELETE FROM public.posts WHERE id=$1",[id]);
+  assert.deepEqual(await refs("/images/blog/new.jpg"),[]);assert.deepEqual(await refs("content/shared"),["authors","pages","site_settings"]);
+  await db.exec("UPDATE public.site_settings SET key='logo2'; DELETE FROM public.pages");assert.deepEqual(await refs("content/shared"),["authors","site_settings"]);
+  assert.deepEqual((await db.query("SELECT row_key FROM sideb_private.media_refs WHERE owner_table='site_settings'")).rows,[{row_key:"logo2"}]);
+  const normalize=await sql("operations/normalize-mini-article.sql");
+  await db.exec(normalize);await db.exec(normalize);
+  assert.equal((await db.query<{content:string}>("SELECT content FROM public.posts WHERE slug=$1",[issue])).rows[0].content,restoreArticleImages(issue,archived));
+  assert.deepEqual(await refs("/images/mini-cooper/tesla-interior.jpg"),["posts"]);
+  await db.query("UPDATE public.posts SET content='manual revision' WHERE slug=$1",[issue]);await assert.rejects(db.exec(normalize),/changed since verification/);
+ } finally {await db.close();}
+});

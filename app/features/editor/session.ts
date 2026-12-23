@@ -6,7 +6,7 @@ export async function checkEditorSession(db: SupabaseClient): Promise<{
   try {
     const { data: { session } } = await db.auth.getSession();
     if (!session) return { session: null, loginPath: "/admin/login" };
-    if (import.meta.env.VITE_EDITOR_RPC_V1 === "true") {
+    if (import.meta.env.VITE_EDITOR_RPC_V1 !== "false") {
       const { data, error } = await db.rpc("is_sideb_editor");
       if (error || data !== true) return { session: null, loginPath: "/admin/login?access=unavailable" };
     }
