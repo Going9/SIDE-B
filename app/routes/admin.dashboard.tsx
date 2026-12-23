@@ -1,3 +1,5 @@
+import { checkEditorSession } from "../features/editor/session";
+import { deletePost } from "../features/editor/posts";
 import { useEffect, useState } from "react";
 import { useNavigate, Link } from "react-router";
 import type { Route } from "./+types/admin.dashboard";
@@ -24,12 +26,10 @@ function AdminDashboardContent() {
 
   useEffect(() => {
     async function checkAuth() {
-      const {
-        data: { session },
-      } = await supabase.auth.getSession();
+      const { session, loginPath } = await checkEditorSession(supabase);
 
       if (!session) {
-        navigate("/admin/login");
+        navigate(loginPath, { replace: true });
         return;
       }
 
@@ -59,83 +59,6 @@ function AdminDashboardContent() {
     }
   }
 
-  /**
-   * Extract image URLs from markdown content
-   */
-  function extractImageUrlsFromMarkdown(content: string): string[] {
-    const imageUrlRegex = /!\[.*?\]\((.*?)\)/g;
-    const urls: string[] = [];
-    let match;
-
-    while ((match = imageUrlRegex.exec(content)) !== null) {
-      const url = match[1];
-      if (url && !urls.includes(url)) {
-        urls.push(url);
-      }
-    }
-
-    return urls;
-  }
-
-  /**
-   * Delete images associated with a post
-   */
-  async function deletePostImages(post: Post): Promise<void> {
-    const imageUrls: string[] = [];
-
-    // Extract images from content
-    if (post.content) {
-      const contentUrls = extractImageUrlsFromMarkdown(post.content);
-      imageUrls.push(...contentUrls);
-    }
-
-    // Add cover image if exists
-    if (post.cover_image) {
-      imageUrls.push(post.cover_image);
-    }
-
-    if (imageUrls.length === 0) {
-      return;
-    }
-
-    // Find all images with these URLs
-    const { data: images, error: fetchError } = await supabase
-      .from("images")
-      .select("id, storage_path")
-      .in("public_url", imageUrls);
-
-    if (fetchError) {
-      console.error("Failed to fetch images for deletion:", fetchError);
-      return;
-    }
-
-    if (!images || images.length === 0) {
-      return;
-    }
-
-    // Delete from Storage and mark as deleted in DB
-    for (const image of images) {
-      try {
-        // Delete from Storage
-        const { error: storageError } = await supabase.storage
-          .from("images")
-          .remove([image.storage_path]);
-
-        if (storageError) {
-          console.error(`Failed to delete ${image.storage_path} from storage:`, storageError);
-        }
-
-        // Mark as deleted in database
-        await supabase
-          .from("images")
-          .update({ status: "deleted" })
-          .eq("id", image.id);
-      } catch (err) {
-        console.error(`Error deleting image ${image.id}:`, err);
-      }
-    }
-  }
-
   async function handleDelete(postId: string, title: string) {
     if (!window.confirm(`정말 "${title}" 게시글을 삭제하시겠습니까?`)) {
       return;
@@ -144,28 +67,8 @@ function AdminDashboardContent() {
     setDeletingId(postId);
 
     try {
-      // Find the post first to get its content and images
-      const post = posts.find((p) => p.id === postId);
-      if (!post) {
-        showToast("게시글을 찾을 수 없습니다.", "error");
-        setDeletingId(null);
-        return;
-      }
-
-      // Delete associated images
-      await deletePostImages(post);
-
-      // Delete the post
-      const { error } = await supabase.from("posts").delete().eq("id", postId);
-
-      if (error) {
-        showToast(formatErrorMessage(error), "error");
-        logError(error, { component: "AdminDashboard", action: "deletePost", metadata: { postId } });
-        setDeletingId(null);
-        return;
-      }
-
-      setPosts(posts.filter((post) => post.id !== postId));
+      await deletePost(supabase, postId);
+      setPosts((previous) => previous.filter((post) => post.id !== postId));
       showToast("게시글이 삭제되었습니다.", "success");
     } catch (err) {
       showToast("게시글 삭제 중 오류가 발생했습니다.", "error");
