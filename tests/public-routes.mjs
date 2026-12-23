@@ -67,6 +67,8 @@ test("article URL, sharing image, script-safe metadata, and Mini Cooper image re
   const raw = body.match(/<script type="application\/ld\+json">(.*?)<\/script>/s)?.[1];
   assert.equal(JSON.parse(raw).headline,title); assert.equal(JSON.parse(raw)["@type"],"BlogPosting");
   assert.ok(body.includes('src="/images/mini-cooper/tesla-interior.jpg"'));
+  assert.ok(body.includes("댓글 남기기") && body.includes("댓글은 에디터 확인 후 공개됩니다."));
+  assert.ok(!requested.some(q=>["article_comments","article_views","record_article_view_v1"].includes(q.table)), "initial article SSR must not wait on or count engagement");
   assert.equal((await get("/article/absent")).status,404);
 });
 test("reader gets sanitized HTML immediately after an edit, without shipping raw source", async () => {
