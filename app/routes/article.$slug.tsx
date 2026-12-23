@@ -14,7 +14,7 @@ import { handleImageError } from "../utils/image";
 import { createAuthorSlug } from "../utils/slug";
 
 interface LoaderData {
-  article: Article;
+  article: Omit<Article, "content"> & { html: string };
   category: Category | null;
 }
 
@@ -40,8 +40,9 @@ export async function loader({ params }: Route.LoaderArgs): Promise<LoaderData> 
   // Load category in parallel
   const category = await getCategoryBySlug(article.category);
 
+  const { content, ...metadata } = article;
   return {
-    article,
+    article: { ...metadata, html: markdownToHtml(restoreArticleImages(article.slug, content)) },
     category,
   };
 }
@@ -243,7 +244,7 @@ export default function ArticlePage({ loaderData }: Route.ComponentProps) {
           <div
             className="markdown-content prose prose-lg prose-slate dark:prose-invert max-w-none"
             dangerouslySetInnerHTML={{
-              __html: markdownToHtml(restoreArticleImages(article.slug, article.content)),
+              __html: article.html,
             }}
           />
         </div>
