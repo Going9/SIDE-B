@@ -65,13 +65,21 @@ function LayoutContent({ loaderData }: { loaderData: LoaderData }) {
       />
       {/* Navigation Loading Indicator */}
       {isNavigating && (
-        <div className="fixed top-0 left-0 right-0 z-50 h-1 bg-gray-200 dark:bg-gray-800">
+        <div aria-hidden="true" className="pointer-events-none fixed top-0 left-0 right-0 z-50 h-1 bg-gray-200 dark:bg-gray-800">
           <div className="h-full bg-[#8B7355] dark:bg-[#A0826D] animate-pulse" style={{ width: "100%" }}>
             <div className="h-full bg-gradient-to-r from-[#8B7355] via-[#A0826D] to-[#8B7355] dark:from-[#A0826D] dark:via-[#C4A484] dark:to-[#A0826D] animate-[shimmer_1.5s_ease-in-out_infinite] bg-[length:200%_100%]" />
           </div>
         </div>
       )}
-      <main className="flex-1 relative">
+      {isNavigating && (
+        <div role="status" className="fixed inset-0 z-40 grid place-items-center bg-white/50 dark:bg-gray-900/50 backdrop-blur-sm">
+          <div className="flex flex-col items-center gap-3">
+            <div aria-hidden="true" className="h-8 w-8 rounded-full border-4 border-[#8B7355] border-t-transparent motion-safe:animate-spin dark:border-[#A0826D] dark:border-t-transparent" />
+            <p className="text-sm text-gray-600 dark:text-gray-400">불러오는 중…</p>
+          </div>
+        </div>
+      )}
+      <main aria-busy={isNavigating} className="flex-1 relative">
         <Outlet />
       </main>
       <Footer categories={categories} siteDescription={siteDescription} pagesBySection={pagesBySection} />
