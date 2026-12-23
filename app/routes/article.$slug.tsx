@@ -11,7 +11,6 @@ import { getPostBySlug, getRelatedStories } from "../utils/supabase";
 import { markdownToHtml } from "../utils/markdown";
 import { restoreArticleImages } from "../utils/article-images";
 import { LeadStory, StoryCard } from "../components/editorial";
-import { hasSeries, pauses } from "../config/editorial";
 
 interface LoaderData {
   article: Omit<Article, "content"> & { html: string };
@@ -51,9 +50,6 @@ export async function loader({ params }: Route.LoaderArgs): Promise<LoaderData> 
 
 export default function ArticlePage({ loaderData }: Route.ComponentProps) {
   const { article, category, related } = loaderData;
-  const seriesHere = pauses.slugs.includes(article.slug) && hasSeries([article.slug, ...related.map(post => post.slug)]);
-  // Within relevant candidates, surface the other installment first.
-  const next = seriesHere ? [...related].sort((a,b) => Number(pauses.slugs.includes(b.slug)) - Number(pauses.slugs.includes(a.slug))) : related;
   const { theme } = useTheme();
   const isDark = theme === "dark";
   
@@ -133,7 +129,6 @@ export default function ArticlePage({ loaderData }: Route.ComponentProps) {
         <div className="ed-shell" style={{paddingBottom:"1.5rem"}}>
           <div className="ed-rail">
             <span className="ed-kicker">Side B Journal</span>
-            {seriesHere && <Link to={pauses.path} className="ed-series-link">연재 · {pauses.title} ↗</Link>}
           </div>
           <LeadStory detail story={article} label={category?.label || article.category} categoryHref={category ? "/" + encodeURIComponent(category.slug) : undefined}>
             <ViewCount key={article.id} postId={article.id} initialViews={article.initialViews} />
@@ -159,18 +154,17 @@ export default function ArticlePage({ loaderData }: Route.ComponentProps) {
         </div>
       </div>
 
-      {(article.author || next.length > 0) && <aside className="bg-[#faf9f6] dark:bg-gray-950">
+      {(article.author || related.length > 0) && <aside className="bg-[#faf9f6] dark:bg-gray-950">
         <div className="ed-shell">
           {article.author && <div className="ed-credit">
             <span className="ed-kicker">Editor</span>
             <Link className="ed-author-link" to={authorPath(article.author.slug, article.author.display_name)}>{article.author.display_name}의 글 ↗</Link>
             {article.author.bio && <p>{article.author.bio}</p>}
           </div>}
-          {next.length > 0 && <section className="ed-section" aria-labelledby="read-next">
+          {related.length > 0 && <section className="ed-section" aria-labelledby="read-next">
             <div className="ed-rail"><h2 id="read-next">함께 읽기</h2>
-              {seriesHere && <Link to={pauses.path} className="ed-series-link">{pauses.title} 모아보기 ↗</Link>}
             </div>
-            <div className="ed-grid">{next.map(story => <StoryCard key={story.id} story={story} />)}</div>
+            <div className="ed-grid">{related.map(story => <StoryCard key={story.id} story={story} />)}</div>
           </section>}
         </div>
       </aside>}
