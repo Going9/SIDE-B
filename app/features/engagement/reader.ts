@@ -1,11 +1,7 @@
 // No user account, fingerprint or cross-article identifier. Replace yesterday's entire map.
 type Readers = { day: string; ids: Record<string, string> };
 const key = "sideb.article-readers.v1";
-let ephemeral: Readers | undefined;
-export function readerId(
-  postId: string,
-  allowEphemeral = false,
-): string | null {
+export function readerId(postId: string): string | null {
   const day = new Date().toISOString().slice(0, 10);
   const make = (): Readers => ({ day, ids: {} });
   const uuid = (value: unknown) =>
@@ -32,8 +28,6 @@ export function readerId(
     return state.ids[postId];
   } catch {
     // Do not inflate views when durable local storage is unavailable.
-    if (!allowEphemeral) return null;
-    if (ephemeral?.day !== day) ephemeral = make();
-    return (ephemeral.ids[postId] ??= crypto.randomUUID());
+    return null;
   }
 }

@@ -1,4 +1,4 @@
-import { ArticleComments, ViewCount } from "../features/engagement/article";
+import { ViewCount } from "../features/engagement/article";
 import { Link } from "react-router";
 import { data } from "react-router";
 import { useTheme } from "../contexts/theme-context";
@@ -195,7 +195,7 @@ export default function ArticlePage({ loaderData }: Route.ComponentProps) {
                 }`}
               >
                 <time dateTime={article.created_at}>{formatDateKST(article.created_at)}</time>
-                <ViewCount key={article.id} postId={article.id} />
+                <ViewCount key={article.id} postId={article.id} initialViews={article.initialViews} />
               </div>
             </div>
 
@@ -250,8 +250,6 @@ export default function ArticlePage({ loaderData }: Route.ComponentProps) {
           />
         </div>
       </div>
-
-      <ArticleComments key={article.id} postId={article.id} />
 
       {/* Footer Navigation */}
       <footer 
