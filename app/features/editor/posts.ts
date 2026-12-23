@@ -16,7 +16,7 @@ export async function savePost(db: SupabaseClient, fields: EditorFields, cover: 
     cover_image: cover, background_color: fields.background_color.trim() || null,
   };
   const paths = managedPaths(fields.content, cover, import.meta.env.VITE_SUPABASE_URL);
-  if (import.meta.env.VITE_EDITOR_RPC_V1 === "true") {
+  if (import.meta.env.VITE_EDITOR_RPC_V1 !== "false") {
     // No fallback after an RPC error: the commit status might be unknown.
     const { error } = await db.rpc("save_editor_post_v1", { p_id: id ?? null, p_post: payload, p_paths: paths });
     if (error) throw new Error("글을 저장하지 못했습니다. 관리자 권한과 이미지 등록 상태를 확인해주세요.");
