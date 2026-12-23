@@ -50,8 +50,25 @@ export async function getTotalPostsCount(): Promise<number> {
   return count ?? 0;
 }
 
+function currentViews(counter: unknown): number | null {
+  if (counter === null) return 0; // successful embed, no counter row yet
+  if (!counter || typeof counter !== "object" || !("views" in counter)) return null;
+  return typeof counter.views === "number" && Number.isSafeInteger(counter.views) && counter.views >= 0 ? counter.views : null;
+}
+
 export async function getPostBySlug(slug: string): Promise<Article | null> {
-  const { data, error } = await supabase.from("posts").select(detailFields).eq("slug", slug).maybeSingle();
-  if (error) throw error;
-  return data ? (await withAuthors<Article>([data]))[0] : null;
+  // article_views.post_id is both the PK and FK; PostgREST embeds the single
+  // counter (or null for an unread post) into the existing article request.
+  const embedded = await supabase.from("posts").select(`${detailFields},article_views(views)`).eq("slug", slug).maybeSingle();
+  if (embedded.error) {
+    if (!["PGRST200", "PGRST201", "42P01", "42501"].includes(embedded.error.code)) throw embedded.error;
+    // Older DB or relation unavailable: preserve the article and never invent a count.
+    const { data, error } = await supabase.from("posts").select(detailFields).eq("slug", slug).maybeSingle();
+    if (error) throw error;
+    return data ? (await withAuthors<Article>([{...data, initialViews: null}]))[0] : null;
+  }
+  if (!embedded.data) return null;
+  const {article_views: counter, ...post} = embedded.data;
+  const initialViews = currentViews(counter);
+  return (await withAuthors<Article>([{...post, initialViews}]))[0];
 }

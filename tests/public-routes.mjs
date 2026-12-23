@@ -23,10 +23,12 @@ const db = {
 };
 const requested = [];
 let outage = false;
+let missingViews = false;
 globalThis.fetch = async (input, init = {}) => {
   const url = new URL(input instanceof Request ? input.url : input);
   assert.equal(url.origin, "http://127.0.0.1:49881", "rebuild SSR with dummy Supabase URL");
   const table = url.pathname.split("/").at(-1);
+  if (missingViews && url.searchParams.get("select")?.includes("article_views(")) return Response.json({code:"PGRST200",message:"view relation unavailable"},{status:400});
   const q = url.searchParams, h = new Headers(init.headers);
   requested.push({table, fields:q.get("select"), offset:q.get("offset"),limit:q.get("limit")});
   if (outage) return Response.json({message:"unavailable"}, {status:503});
@@ -40,7 +42,7 @@ globalThis.fetch = async (input, init = {}) => {
   const off = Number(q.get("offset") || 0), limit = Number(q.get("limit") || count);
   rows = rows.slice(off, off + limit);
   const fields = q.get("select");
-  if (fields && fields !== "*") rows = rows.map(row => Object.fromEntries(fields.split(",").map(k => [k,row[k]])));
+  if (fields && fields !== "*") rows = rows.map(row => Object.fromEntries(fields.split(",").map(k => k==="article_views(views)"?["article_views",row.id==="0"?{views:12}:null]:[k,row[k]])));
   if (h.get("accept")?.includes("vnd.pgrst.object")) {
     return rows.length === 1 ? Response.json(rows[0]) : Response.json({code:"PGRST116",message:"No rows"}, {status:406});
   }
@@ -67,9 +69,19 @@ test("article URL, sharing image, script-safe metadata, and Mini Cooper image re
   const raw = body.match(/<script type="application\/ld\+json">(.*?)<\/script>/s)?.[1];
   assert.equal(JSON.parse(raw).headline,title); assert.equal(JSON.parse(raw)["@type"],"BlogPosting");
   assert.ok(body.includes('src="/images/mini-cooper/tesla-interior.jpg"'));
-  assert.ok(body.includes("댓글 남기기") && body.includes("댓글은 에디터 확인 후 공개됩니다."));
+  assert.ok(body.includes('aria-label="조회수 12회"'));
+  assert.ok((await get("/article/post-1")).body.includes('aria-label="조회수 0회"'));
+  assert.ok(!body.includes("댓글 남기기") && !body.includes("comment-title"));
+  assert.equal((await get("/admin/comments")).status,404);
   assert.ok(!requested.some(q=>["article_comments","article_views","record_article_view_v1"].includes(q.table)), "initial article SSR must not wait on or count engagement");
   assert.equal((await get("/article/absent")).status,404);
+});
+test("counter relation failure keeps article readable without inventing a zero",async()=>{
+  missingViews=true;
+  try{
+    const r=await get("/article/"+mini);assert.equal(r.status,200);
+    assert.ok(r.body.includes("ORIGINAL_BODY_ONLY")&&!r.body.includes('aria-label="조회수 '));
+  }finally{missingViews=false;}
 });
 test("reader gets sanitized HTML immediately after an edit, without shipping raw source", async () => {
   const before = posts[0].content;
