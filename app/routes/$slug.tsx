@@ -26,7 +26,7 @@ interface LoaderData {
     id: string;
     slug: string;
     title: string;
-    content: string;
+    html: string;
     image_url: string | null;
   };
   category?: {
@@ -75,7 +75,7 @@ export async function loader({ params, request }: Route.LoaderArgs): Promise<Loa
         id: page.id,
         slug: page.slug,
         title: page.title,
-        content: page.content,
+        html: markdownToHtml(page.content),
         image_url: page.image_url,
       },
     };
@@ -167,7 +167,7 @@ export default function SlugPage({ loaderData }: Route.ComponentProps) {
           <div
             className="markdown-content prose prose-lg prose-slate dark:prose-invert max-w-none"
             dangerouslySetInnerHTML={{
-              __html: markdownToHtml(page.content),
+              __html: page.html,
             }}
           />
         </div>

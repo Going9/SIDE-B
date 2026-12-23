@@ -23,7 +23,8 @@ export async function loader({ params }: Route.LoaderArgs) {
     throw data(null, { status: 404 });
   }
 
-  return { page };
+  const { content, ...metadata } = page;
+  return { page: { ...metadata, html: markdownToHtml(content) } };
 }
 
 export default function PageDetail({ loaderData }: Route.ComponentProps) {
@@ -47,7 +48,7 @@ export default function PageDetail({ loaderData }: Route.ComponentProps) {
         <div
           className="markdown-content prose prose-lg prose-slate dark:prose-invert max-w-none"
           dangerouslySetInnerHTML={{
-            __html: markdownToHtml(page.content),
+            __html: page.html,
           }}
         />
       </div>
