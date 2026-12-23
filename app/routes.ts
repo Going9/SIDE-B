@@ -8,6 +8,7 @@ export default [
     route("page/:slug", "routes/page.$slug.tsx"),
     route(":slug", "routes/$slug.tsx"), // Dynamic route for pages, categories, and authors
         route("admin/login", "routes/admin.login.tsx"),
+        route("admin/comments", "routes/admin.comments.tsx"),
         route("admin/dashboard", "routes/admin.dashboard.tsx"),
         route("admin/write", "routes/admin.write.tsx"),
         route("admin/edit/:id", "routes/admin.edit.$id.tsx"),

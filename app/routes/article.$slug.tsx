@@ -1,3 +1,4 @@
+import { ArticleComments, ViewCount } from "../features/engagement/article";
 import { Link } from "react-router";
 import { data } from "react-router";
 import { useTheme } from "../contexts/theme-context";
@@ -187,14 +188,14 @@ export default function ArticlePage({ loaderData }: Route.ComponentProps) {
               )}
 
               {/* Date */}
-              <time
-                dateTime={article.created_at}
+              <div
                 className={`text-sm mb-8 md:mb-12 ${
                   isDark ? "text-gray-100" : "text-[#111111]"
                 }`}
               >
-                {formatDateKST(article.created_at)}
-              </time>
+                <time dateTime={article.created_at}>{formatDateKST(article.created_at)}</time>
+                <ViewCount key={article.id} postId={article.id} />
+              </div>
             </div>
 
             {/* Bottom Section - Author Profile */}
@@ -248,6 +249,8 @@ export default function ArticlePage({ loaderData }: Route.ComponentProps) {
           />
         </div>
       </div>
+
+      <ArticleComments key={article.id} postId={article.id} />
 
       {/* Footer Navigation */}
       <footer 
